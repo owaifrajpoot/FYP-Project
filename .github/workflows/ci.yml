@@ -46,3 +46,30 @@ jobs:
       - run: npm ci
       - run: npm run test -w apps/web
       - run: npm run build -w apps/web
+
+  e2e:
+    name: End to end (real AI service + API + MongoDB)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and start the AI service
+        working-directory: services/ai
+        run: |
+          uv sync --frozen --extra providers
+          uv run python -m app.devtools.synth /tmp/samples
+          AI_SERVICE_TOKEN=test-token AI_PROVIDER=fake nohup uv run uvicorn app.main:app --port 8000 > /tmp/ai.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+      - run: npm ci
+      - name: Run the pipeline end to end
+        run: npm run test:e2e -w apps/api
+        env:
+          E2E_AI_URL: http://localhost:8000
+          E2E_SAMPLES: /tmp/samples
+      - name: AI service log
+        if: failure()
+        run: cat /tmp/ai.log

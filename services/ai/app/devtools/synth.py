@@ -28,6 +28,8 @@ FONT_DIR = Path(__file__).parent / "fonts"
 HAND_FONTS = ["Caveat.ttf", "Kalam.ttf", "HomemadeApple.ttf", "PatrickHand.ttf"]
 PRINT_FONT = "InstrumentSans.ttf"
 PAGE_W, PAGE_H = 1654, 2339  # A4 at 200 DPI
+# Id of the demo exam created by the API seed (apps/api/src/modules/demo/seed.ts).
+DEMO_EXAM_ID = "64656d6f2d6578616d2d3031"
 INKS = [(22, 33, 95), (25, 25, 30), (15, 50, 120)]
 
 
@@ -238,7 +240,7 @@ SAMPLE_STUDENTS = [
 
 
 def sample_batch(
-    exam_id: str = "demo-exam", severity: str = "normal", seed: int = 7
+    exam_id: str = DEMO_EXAM_ID, severity: str = "normal", seed: int = 7
 ) -> tuple[list[Image.Image], list[SynthPage]]:
     """Two pages per student (cover with Q1, second page with Q2), photographed."""
     photos, pages = [], []

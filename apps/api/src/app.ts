@@ -3,31 +3,43 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import mongoose from "mongoose";
+import multer from "multer";
 
 import { config, isProduction } from "./config.js";
 import { HttpError } from "./lib/http.js";
-import { requireAuth } from "./middleware/auth.js";
+import { requireAuth, requireRole } from "./middleware/auth.js";
+import { adminRouter } from "./modules/admin/admin.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { examsRouter, questionsRouter } from "./modules/exams/exams.routes.js";
-import { gradesRouter, questionGradesRouter } from "./modules/grading/grading.routes.js";
+import { gradesRouter } from "./modules/grading/grading.routes.js";
+import { resultsRouter } from "./modules/results/results.routes.js";
 import { rubricsRouter } from "./modules/rubrics/rubrics.routes.js";
+import { examScriptsRouter, scriptsRouter } from "./modules/scripts/scripts.routes.js";
+import { aiClient } from "./services/aiClient.js";
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.use(helmet());
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
   app.use(cors({ origin: config.WEB_ORIGIN, credentials: true }));
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "5mb" }));
   app.use(cookieParser());
 
-  app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok", db: mongoose.connection.readyState === 1 ? "connected" : "disconnected" });
+  app.get("/api/health", async (_req, res) => {
+    const ai = await aiClient.health();
+    res.json({
+      status: "ok",
+      db: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+      ai: ai ? { status: ai.status, provider: ai.provider, model: ai.model } : null,
+    });
   });
 
   app.use("/api/auth", authRouter);
-  app.use("/api/exams", requireAuth, examsRouter);
-  app.use("/api/questions", requireAuth, questionsRouter, rubricsRouter, questionGradesRouter);
+  app.use("/api/exams", requireAuth, examsRouter, examScriptsRouter);
+  app.use("/api/questions", requireAuth, questionsRouter, rubricsRouter);
   app.use("/api/grades", requireAuth, gradesRouter);
+  app.use("/api/admin", requireAuth, requireRole("admin"), adminRouter);
+  app.use("/api", requireAuth, scriptsRouter, resultsRouter);
 
   app.use((_req, _res, next) => next(new HttpError(404, "Route not found")));
 
@@ -35,6 +47,12 @@ export function createApp() {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof HttpError) {
       res.status(err.status).json({ error: err.message, details: err.details });
+      return;
+    }
+    if (err instanceof multer.MulterError) {
+      const message =
+        err.code === "LIMIT_FILE_SIZE" ? `The file is larger than ${config.MAX_UPLOAD_MB} MB` : `Upload failed: ${err.message}`;
+      res.status(400).json({ error: message });
       return;
     }
     if (err instanceof mongoose.Error.ValidationError) {

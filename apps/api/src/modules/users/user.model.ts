@@ -10,6 +10,10 @@ const userSchema = new Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, default: "teacher" },
     department: { type: String, trim: true, maxlength: 120 },
+    active: { type: Boolean, default: true },
+    lastLoginAt: { type: Date, default: null },
+    /** Bumped when the password changes or an admin signs the user out, invalidating old sessions. */
+    sessionVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 );
@@ -25,5 +29,8 @@ export function publicUser(user: UserDoc) {
     email: user.email,
     role: user.role as Role,
     department: user.department ?? null,
+    active: user.active,
+    lastLoginAt: user.lastLoginAt ?? null,
+    createdAt: (user as unknown as { createdAt?: Date }).createdAt ?? null,
   };
 }

@@ -4,7 +4,7 @@ import { Types } from "mongoose";
 
 import { config, isProduction } from "../config.js";
 import { HttpError } from "../lib/http.js";
-import type { Role } from "../modules/users/user.model.js";
+import { UserModel, type Role } from "../modules/users/user.model.js";
 
 export const SESSION_COOKIE = "fyp_session";
 
@@ -21,11 +21,11 @@ declare module "express-serve-static-core" {
 
 interface TokenPayload {
   sub: string;
-  role: Role;
+  ver: number;
 }
 
-export function signSession(userId: string, role: Role): string {
-  const payload: TokenPayload = { sub: userId, role };
+export function signSession(userId: string, sessionVersion: number): string {
+  const payload: TokenPayload = { sub: userId, ver: sessionVersion };
   return jwt.sign(payload, config.JWT_SECRET, { expiresIn: `${config.JWT_EXPIRES_IN_HOURS}h` });
 }
 
@@ -50,22 +50,31 @@ function readToken(req: Request): string | undefined {
   return header?.startsWith("Bearer ") ? header.slice(7) : undefined;
 }
 
-export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+/**
+ * Checks the session on every request against the database, so deactivating an account or
+ * changing a password takes effect immediately.
+ */
+export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const token = readToken(req);
   if (!token) throw new HttpError(401, "Not signed in");
+  let payload: TokenPayload;
   try {
-    const payload = jwt.verify(token, config.JWT_SECRET) as TokenPayload;
-    if (!Types.ObjectId.isValid(payload.sub)) throw new Error("bad subject");
-    req.user = { id: new Types.ObjectId(payload.sub), role: payload.role };
+    payload = jwt.verify(token, config.JWT_SECRET) as TokenPayload;
   } catch {
-    throw new HttpError(401, "Session expired or invalid; please sign in again");
+    throw new HttpError(401, "Your session has expired. Sign in again.");
   }
+  if (!Types.ObjectId.isValid(payload.sub)) throw new HttpError(401, "Invalid session");
+  const user = await UserModel.findById(payload.sub).select("role active sessionVersion").lean();
+  if (!user || !user.active || (user.sessionVersion ?? 0) !== payload.ver) {
+    throw new HttpError(401, "Your session has ended. Sign in again.");
+  }
+  req.user = { id: new Types.ObjectId(payload.sub), role: user.role as Role };
   next();
 }
 
 export function requireRole(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    if (!req.user || !roles.includes(req.user.role)) throw new HttpError(403, "Not allowed");
+    if (!req.user || !roles.includes(req.user.role)) throw new HttpError(403, "Only administrators can do this");
     next();
   };
 }

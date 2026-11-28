@@ -1,66 +1,47 @@
 /**
- * End-to-end API flow against a real (in-memory) MongoDB, with the AI service mocked:
- * register → exam → question → draft rubric → lock → grade → override → approve.
+ * API flows against a real (in-memory) MongoDB, with the AI service mocked.
  */
-import { MongoMemoryServer } from "mongodb-memory-server";
-import mongoose from "mongoose";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createApp } from "../../src/app.js";
-import { aiClient } from "../../src/services/aiClient.js";
+import { runQueuedJobs } from "../../src/lib/jobs.js";
+import { jobHandlers } from "../../src/modules/pipeline/processors.js";
+import { aiClient, type AiGradeResult } from "../../src/services/aiClient.js";
+import { app, examWithQuestion, POINTS, resetDb, signUp, startDb, stopDb } from "../helpers.js";
 
-let mongo: MongoMemoryServer;
-const app = createApp();
-
-const POINTS = [
-  { id: "Q1-P1", description: "Light energy is converted into chemical energy", type: "required", marks: 4,
-    allow_partial: true, acceptable_variants: [], misconceptions: [], expected_value: null, tolerance: null, unit: null },
-  { id: "Q1-P2", description: "Chlorophyll absorbs light", type: "required", marks: 2,
-    allow_partial: false, acceptable_variants: [], misconceptions: [], expected_value: null, tolerance: null, unit: null },
-];
-
-beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
-  await mongoose.connect(mongo.getUri());
-});
-
-afterAll(async () => {
-  await mongoose.disconnect();
-  await mongo?.stop();
-});
-
+beforeAll(startDb);
+afterAll(stopDb);
 beforeEach(async () => {
-  await mongoose.connection.db!.dropDatabase();
+  await resetDb();
   vi.restoreAllMocks();
 });
 
-async function signUp(email: string) {
-  const agent = request.agent(app);
-  const res = await agent.post("/api/auth/register").send({ name: "Teacher", email, password: "secret123" });
-  expect(res.status).toBe(201);
-  return agent;
+function gradeResult(p1: number, p2: number, needsReview = false): AiGradeResult {
+  return {
+    answer_id: "x", total: p1 + p2, max_marks: 6, confidence: needsReview ? 0.5 : 0.9, needs_review: needsReview, flags: [],
+    points: [
+      { point_id: "Q1-P1", max_marks: 4, marks: p1, status: p1 === 4 ? "covered" : p1 ? "partial" : "missing", evidence: p1 ? "light to chemical" : null,
+        evidence_verified: true, evidence_score: 100, reason: "ok", confidence: 0.9, agreement: 1, pass_marks: [p1, p1, p1], judge: null, flags: [] },
+      { point_id: "Q1-P2", max_marks: 2, marks: p2, status: p2 ? "covered" : "missing", evidence: p2 ? "chlorophyll" : null,
+        evidence_verified: true, evidence_score: 100, reason: "ok", confidence: 0.9, agreement: 1, pass_marks: [p2, p2, p2], judge: null, flags: [] },
+    ],
+    passes: [], provider: "fake", model: "fake", judge_provider: null, prompt_version: "grade_points.v1", rubric_hash: "h1",
+  };
 }
 
-async function examWithQuestion(agent: ReturnType<typeof request.agent>) {
-  const exam = await agent.post("/api/exams").send({ title: "Biology Quiz 1", course: "BIO-101" });
-  expect(exam.status).toBe(201);
-  const q = await agent.post(`/api/exams/${exam.body.exam._id}/questions`).send({
-    number: 1,
-    text: "Explain photosynthesis.",
-    modelAnswer: "Plants convert light energy into chemical energy using chlorophyll.",
-    maxMarks: 6,
-  });
-  expect(q.status).toBe(201);
-  return { examId: exam.body.exam._id as string, questionId: q.body.question._id as string };
+async function lockRubric(agent: ReturnType<typeof request.agent>, questionId: string) {
+  vi.spyOn(aiClient, "validateRubric").mockResolvedValue({ valid: true, issues: [], hash: "h1" });
+  expect((await agent.put(`/api/questions/${questionId}/rubric`).send({ points: POINTS })).status).toBe(200);
+  expect((await agent.post(`/api/questions/${questionId}/rubric/lock`)).status).toBe(200);
 }
 
-describe("auth", () => {
-  it("registers, reads the session, logs out", async () => {
-    const agent = await signUp("a@uni.edu.pk");
-    expect((await agent.get("/api/auth/me")).body.user.email).toBe("a@uni.edu.pk");
-    await agent.post("/api/auth/logout");
-    expect((await agent.get("/api/auth/me")).status).toBe(401);
+describe("auth and accounts", () => {
+  it("makes the first account an admin and later ones teachers", async () => {
+    const first = await signUp("first@uni.edu.pk");
+    expect((await first.get("/api/auth/me")).body.user.role).toBe("admin");
+    const second = await signUp("second@uni.edu.pk");
+    expect((await second.get("/api/auth/me")).body.user.role).toBe("teacher");
+    expect((await second.get("/api/admin/users")).status).toBe(403);
   });
 
   it("rejects duplicate emails, weak passwords and wrong passwords", async () => {
@@ -73,65 +54,100 @@ describe("auth", () => {
     expect(wrong.status).toBe(401);
   });
 
-  it("protects exam routes", async () => {
-    expect((await request(app).get("/api/exams")).status).toBe(401);
+  it("lets admins disable registration, create users, deactivate and reset passwords", async () => {
+    const admin = await signUp("admin@uni.edu.pk");
+    expect((await admin.put("/api/admin/settings").send({ allowRegistration: false })).status).toBe(200);
+    const blocked = await request(app).post("/api/auth/register").send({ name: "Someone", email: "s@uni.edu.pk", password: "secret123" });
+    expect(blocked.status).toBe(403);
+
+    const created = await admin.post("/api/admin/users").send({ name: "New Teacher", email: "new@uni.edu.pk" });
+    expect(created.status).toBe(201);
+    const temp = created.body.temporaryPassword as string;
+    const teacher = request.agent(app);
+    expect((await teacher.post("/api/auth/login").send({ email: "new@uni.edu.pk", password: temp })).status).toBe(200);
+
+    await admin.patch(`/api/admin/users/${created.body.user.id}`).send({ active: false });
+    expect((await teacher.get("/api/auth/me")).status).toBe(401); // signed out immediately
+    expect((await teacher.post("/api/auth/login").send({ email: "new@uni.edu.pk", password: temp })).status).toBe(403);
+
+    const self = (await admin.get("/api/auth/me")).body.user.id;
+    expect((await admin.patch(`/api/admin/users/${self}`).send({ active: false })).status).toBe(400);
+    expect((await admin.get("/api/admin/audit")).body.entries.length).toBeGreaterThan(2);
+  });
+
+  it("changes passwords and ends other sessions", async () => {
+    const a = await signUp("p@uni.edu.pk");
+    const other = request.agent(app);
+    await other.post("/api/auth/login").send({ email: "p@uni.edu.pk", password: "secret123" });
+    expect((await a.post("/api/auth/password").send({ currentPassword: "wrong", newPassword: "newpass123" })).status).toBe(400);
+    expect((await a.post("/api/auth/password").send({ currentPassword: "secret123", newPassword: "newpass123" })).status).toBe(200);
+    expect((await a.get("/api/auth/me")).status).toBe(200);
+    expect((await other.get("/api/auth/me")).status).toBe(401);
   });
 });
 
-describe("rubric and grading flow", () => {
-  it("drafts, locks, grades, overrides and approves", async () => {
+describe("rubric, typed scripts, grading and results", () => {
+  it("runs the whole flow for typed answers", async () => {
+    await signUp("admin0@uni.edu.pk"); // first user is admin; the teacher below is a normal teacher
     const agent = await signUp("t@uni.edu.pk");
     const { examId, questionId } = await examWithQuestion(agent);
 
-    vi.spyOn(aiClient, "draftRubric").mockResolvedValue({
-      rubric: { question_id: "Q1", max_marks: 6, points: POINTS as never },
-      issues: [], provider: "fake", model: "fake", prompt_version: "rubric_draft.v1",
+    const roster = await agent.post(`/api/exams/${examId}/students/import`).send({
+      csv: "Roll No,Name,Section\n233101,Ali Raza,A\n233102,Hira Khan,A\n,Missing Roll,A\n",
     });
-    const draft = await agent.post(`/api/questions/${questionId}/rubric/draft`);
-    expect(draft.status).toBe(201);
-    expect(draft.body.rubric.version).toBe(1);
+    expect(roster.body).toMatchObject({ added: 2 });
+    expect(roster.body.errors).toHaveLength(1);
 
-    // Grading is refused until the rubric is locked.
-    const early = await agent.post(`/api/questions/${questionId}/grades`).send({ studentLabel: "S1", transcript: "x" });
-    expect(early.status).toBe(409);
-
-    vi.spyOn(aiClient, "validateRubric").mockResolvedValue({ valid: true, issues: [], hash: "h1" });
-    const lock = await agent.post(`/api/questions/${questionId}/rubric/lock`);
-    expect(lock.status).toBe(200);
-    expect(lock.body.rubric.locked).toBe(true);
-    expect((await agent.get(`/api/exams/${examId}`)).body.exam.status).toBe("rubric_locked");
-
-    vi.spyOn(aiClient, "grade").mockResolvedValue({
-      answer_id: "x", total: 4, max_marks: 6, confidence: 0.9, needs_review: false, flags: [],
-      points: [
-        { point_id: "Q1-P1", max_marks: 4, marks: 4, status: "covered", evidence: "light to chemical", evidence_verified: true,
-          evidence_score: 100, reason: "ok", confidence: 0.9, agreement: 1, pass_marks: [4, 4, 4], judge: null, flags: [] },
-        { point_id: "Q1-P2", max_marks: 2, marks: 0, status: "missing", evidence: null, evidence_verified: false,
-          evidence_score: 0, reason: "not mentioned", confidence: 0.9, agreement: 1, pass_marks: [0, 0, 0], judge: null, flags: [] },
-      ],
-      passes: [], provider: "fake", model: "fake", judge_provider: null, prompt_version: "grade_points.v1", rubric_hash: "h1",
+    // Typed answers before the rubric is locked wait for it.
+    const s1 = await agent.post(`/api/exams/${examId}/scripts/typed`).send({
+      rollNo: "233101", answers: [{ questionId, text: "Light energy becomes chemical energy in chlorophyll." }],
     });
-    const graded = await agent.post(`/api/questions/${questionId}/grades`).send({ studentLabel: "Ali", transcript: "light to chemical" });
-    expect(graded.status).toBe(201);
-    const gradeId = graded.body.grade._id as string;
-    expect(graded.body.grade.aiTotal).toBe(4);
+    expect(s1.status).toBe(201);
+    await runQueuedJobs(jobHandlers);
+    let scripts = (await agent.get(`/api/exams/${examId}/scripts`)).body.scripts;
+    expect(scripts[0].status).toBe("grading");
 
-    const tooMany = await agent.post(`/api/grades/${gradeId}/overrides`).send({ pointId: "Q1-P2", marks: 3 });
-    expect(tooMany.status).toBe(400);
-    const override = await agent.post(`/api/grades/${gradeId}/overrides`).send({ pointId: "Q1-P2", marks: 2, reason: "Mentions green pigment" });
-    expect(override.status).toBe(200);
-    expect(override.body.effectiveMarks["Q1-P2"]).toBe(2);
+    vi.spyOn(aiClient, "grade").mockResolvedValueOnce(gradeResult(4, 0)).mockResolvedValueOnce(gradeResult(4, 2, true));
+    vi.spyOn(aiClient, "consistency").mockResolvedValue({ method: "word-tfidf", threshold: 0.75, findings: [] });
+    await lockRubric(agent, questionId);
+    await agent.post(`/api/exams/${examId}/scripts/typed`).send({
+      rollNo: "233102", answers: [{ questionId, text: "Plants turn sunlight into food energy; chlorophyll traps it." }],
+    });
+    await runQueuedJobs(jobHandlers);
 
-    const approved = await agent.post(`/api/grades/${gradeId}/approve`);
-    expect(approved.body.grade.status).toBe("approved");
-    expect(approved.body.grade.finalTotal).toBe(6);
-    expect((await agent.post(`/api/grades/${gradeId}/approve`)).status).toBe(409);
+    scripts = (await agent.get(`/api/exams/${examId}/scripts`)).body.scripts;
+    expect(scripts.map((s: { status: string }) => s.status)).toEqual(["graded", "graded"]);
+    const ali = scripts.find((s: { student: { rollNo: string } }) => s.student.rollNo === "233101");
+    expect(ali.aiTotal).toBe(4);
+
+    const detail = (await agent.get(`/api/scripts/${ali.id}`)).body;
+    const gradeId = detail.questions[0].grade._id;
+    expect(detail.questions[0].rubricPoints).toHaveLength(2);
+    expect((await agent.post(`/api/grades/${gradeId}/overrides`).send({ pointId: "Q1-P2", marks: 3 })).status).toBe(400);
+    const changed = await agent.post(`/api/grades/${gradeId}/overrides`).send({ pointId: "Q1-P2", marks: 2, reason: "Mentions chlorophyll" });
+    expect(changed.body.effectiveMarks["Q1-P2"]).toBe(2);
+
+    const approved = await agent.post(`/api/scripts/${ali.id}/approve`);
+    expect(approved.body.finalTotal).toBe(6);
+    expect((await agent.post(`/api/grades/${gradeId}/overrides`).send({ pointId: "Q1-P2", marks: 1 })).status).toBe(409);
+
+    const results = (await agent.get(`/api/exams/${examId}/results`)).body;
+    expect(results.rows.map((r: { total: number }) => r.total)).toEqual([6, 6]);
+    expect(results.stats).toMatchObject({ approved: 1, graded: 2, maxTotal: 6, changedByTeacher: 1 });
+    const csv = await agent.get(`/api/exams/${examId}/results.csv`);
+    expect(csv.text).toContain("233101");
+    const xlsx = await agent.get(`/api/exams/${examId}/results.xlsx`).buffer(true);
+    expect(xlsx.status).toBe(200);
+    expect(xlsx.headers["content-type"]).toContain("spreadsheetml");
+
+    const dashboard = (await agent.get("/api/dashboard")).body;
+    expect(dashboard.counts).toMatchObject({ exams: 1, scripts: 2, approved: 1 });
+    expect((await agent.get(`/api/exams/${examId}/audit`)).body.entries.length).toBeGreaterThan(3);
 
     // Editing after locking creates version 2 instead of changing version 1.
     vi.spyOn(aiClient, "validateRubric").mockResolvedValue({ valid: true, issues: [], hash: "h2" });
     const edit = await agent.put(`/api/questions/${questionId}/rubric`).send({ points: POINTS });
-    expect(edit.body.rubric.version).toBe(2);
-    expect(edit.body.rubric.locked).toBe(false);
+    expect(edit.body.rubric).toMatchObject({ version: 2, locked: false });
   });
 
   it("refuses to lock a rubric with errors", async () => {
@@ -146,12 +162,25 @@ describe("rubric and grading flow", () => {
     expect(lock.body.details.issues[0].code).toBe("MARKS_SUM_MISMATCH");
   });
 
-  it("hides other teachers' exams", async () => {
+  it("hides other teachers' exams, scripts and pages", async () => {
     const owner = await signUp("o@uni.edu.pk");
     const { examId, questionId } = await examWithQuestion(owner);
+    const script = await owner.post(`/api/exams/${examId}/scripts/typed`).send({ rollNo: "1", answers: [{ questionId, text: "x" }] });
     const other = await signUp("x@uni.edu.pk");
     expect((await other.get(`/api/exams/${examId}`)).status).toBe(404);
     expect((await other.get(`/api/questions/${questionId}/rubric`)).status).toBe(404);
+    expect((await other.get(`/api/scripts/${script.body.script._id}`)).status).toBe(404);
     expect((await other.get("/api/exams")).body.exams).toHaveLength(0);
+  });
+
+  it("validates uploads", async () => {
+    const agent = await signUp("u@uni.edu.pk");
+    const { examId } = await examWithQuestion(agent);
+    const none = await agent.post(`/api/exams/${examId}/batches`);
+    expect(none.status).toBe(400);
+    const wrongType = await agent
+      .post(`/api/exams/${examId}/batches`)
+      .attach("file", Buffer.from("hello"), { filename: "a.txt", contentType: "text/plain" });
+    expect(wrongType.status).toBe(400);
   });
 });

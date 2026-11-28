@@ -6,6 +6,7 @@ const auditSchema = new Schema({
   targetType: { type: String, required: true },
   targetId: { type: Schema.Types.ObjectId, required: true, index: true },
   details: { type: Schema.Types.Mixed, default: {} },
+  examId: { type: Schema.Types.ObjectId, ref: "Exam", default: null, index: true },
   at: { type: Date, default: () => new Date(), index: true },
 });
 
@@ -18,6 +19,7 @@ export async function audit(
   targetType: string,
   targetId: Types.ObjectId | string,
   details: Record<string, unknown> = {},
+  examId?: Types.ObjectId | string | null,
 ): Promise<void> {
-  await AuditLogModel.create({ actorId, action, targetType, targetId, details });
+  await AuditLogModel.create({ actorId, action, targetType, targetId, details, examId: examId ?? null });
 }

@@ -71,3 +71,76 @@ export interface AiGradeResult {
   prompt_version: string;
   rubric_hash: string;
 }
+
+export interface AiHealth {
+  status: string;
+  provider: string;
+  model: string;
+  judge_provider: string;
+  second_reader: string;
+  embedding_provider: string;
+  grading_passes: number;
+  review_threshold: number;
+  prompts: Record<string, string>;
+}
+
+export interface AiQualityReport {
+  width: number;
+  height: number;
+  sharpness: number;
+  paper_brightness: number;
+  ink_contrast: number;
+  lighting_spread: number;
+  ink_ratio: number;
+  problems: string[];
+  messages: string[];
+  usable: boolean;
+}
+
+export interface AiProcessImageResult {
+  quality: AiQualityReport;
+  cleaned_b64: string;
+  qr_codes: string[];
+  cover: { exam_id: string; roll_no: string } | null;
+  perspective_corrected: boolean;
+  rotation_degrees: number;
+}
+
+export interface AiPdfPages {
+  page_count: number;
+  pages: { index: number; image_b64: string }[];
+}
+
+export interface AiUncertainSpan {
+  text: string;
+  reason: string;
+}
+
+export interface AiPageAnswer {
+  question_number: number | null;
+  text: string;
+  uncertain: AiUncertainSpan[];
+  illegible: boolean;
+  has_diagram: boolean;
+  agreement: number;
+  needs_check: boolean;
+}
+
+export interface AiReadPageResult {
+  page_id: string;
+  roll_number: string | null;
+  answers: AiPageAnswer[];
+  needs_check: boolean;
+  reads: { provider: string; model: string; valid: boolean; output: string | null; error: string | null }[];
+  provider: string;
+  model: string;
+  second_reader: string | null;
+  prompt_version: string;
+  message: string | null;
+}
+
+export interface AiConsistencyResult {
+  method: string;
+  threshold: number;
+  findings: { a: string; b: string; similarity: number; marks_a: number; marks_b: number }[];
+}

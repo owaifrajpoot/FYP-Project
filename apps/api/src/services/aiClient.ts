@@ -1,8 +1,17 @@
 import { config } from "../config.js";
 import { HttpError } from "../lib/http.js";
-import type { AiGradeResult, AiIssue, AiRubric } from "./aiTypes.js";
+import type {
+  AiConsistencyResult,
+  AiGradeResult,
+  AiHealth,
+  AiIssue,
+  AiPdfPages,
+  AiProcessImageResult,
+  AiReadPageResult,
+  AiRubric,
+} from "./aiTypes.js";
 
-export type { AiGradeResult, AiIssue, AiRubric } from "./aiTypes.js";
+export type * from "./aiTypes.js";
 
 /**
  * Thin client for the Python AI service. The AI service is stateless; this API stores everything
@@ -69,10 +78,28 @@ export interface GradeInput {
   rubric: AiRubric;
   transcript: string;
   passes?: number;
+  review_threshold?: number;
+}
+
+async function health(): Promise<AiHealth | null> {
+  try {
+    const response = await fetch(`${config.AI_SERVICE_URL}/health`, { signal: AbortSignal.timeout(3000) });
+    return response.ok ? ((await response.json()) as AiHealth) : null;
+  } catch {
+    return null;
+  }
 }
 
 export const aiClient = {
+  health,
   draftRubric: (input: DraftRubricInput) => call<DraftRubricResult>("/v1/rubric/draft", input),
   validateRubric: (rubric: AiRubric) => call<ValidateRubricResult>("/v1/rubric/validate", rubric),
   grade: (input: GradeInput) => call<AiGradeResult>("/v1/grade", input),
+  pdfPages: (pdfB64: string, start: number, count: number, dpi = 200) =>
+    call<AiPdfPages>("/v1/pdf/pages", { pdf_b64: pdfB64, start, count, dpi }),
+  processImage: (imageB64: string) => call<AiProcessImageResult>("/v1/image/process", { image_b64: imageB64 }),
+  readPage: (pageId: string, imageB64: string, questionNumbers: number[]) =>
+    call<AiReadPageResult>("/v1/read/page", { page_id: pageId, image_b64: imageB64, question_numbers: questionNumbers }),
+  consistency: (maxMarks: number, items: { id: string; text: string; marks: number }[]) =>
+    call<AiConsistencyResult>("/v1/consistency", { max_marks: maxMarks, items }),
 };

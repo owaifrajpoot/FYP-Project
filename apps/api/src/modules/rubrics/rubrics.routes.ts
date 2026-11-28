@@ -6,7 +6,8 @@ import { currentUser } from "../../middleware/auth.js";
 import { aiClient } from "../../services/aiClient.js";
 import { audit } from "../audit/audit.js";
 import { loadOwnedQuestion } from "../exams/access.js";
-import { ExamModel, QuestionModel } from "../exams/exam.model.js";
+import { queueGrade, refreshExamStatus } from "../pipeline/processors.js";
+import { AnswerModel } from "../scripts/script.models.js";
 import { RubricModel, toAiRubric, type RubricDoc } from "./rubric.model.js";
 
 const pointSchema = z.object({
@@ -73,7 +74,7 @@ rubricsRouter.post("/:questionId/rubric/draft", async (req, res) => {
   await audit(currentUser(req).id, "rubric.draft", "Rubric", rubric._id, {
     version: rubric.version,
     provider: draft.provider,
-  });
+  }, question.examId);
   res.status(201).json({ rubric, issues: draft.issues });
 });
 
@@ -106,13 +107,11 @@ rubricsRouter.post("/:questionId/rubric/lock", async (req, res) => {
   const user = currentUser(req);
   rubric.set({ locked: true, lockedAt: new Date(), lockedBy: user.id, hash: check.hash, issues: check.issues });
   await rubric.save();
-  await audit(user.id, "rubric.lock", "Rubric", rubric._id, { version: rubric.version, hash: check.hash });
+  await audit(user.id, "rubric.lock", "Rubric", rubric._id, { version: rubric.version, hash: check.hash }, exam._id);
 
-  // When every question has a locked rubric, the exam is ready for grading.
-  const questionIds = (await QuestionModel.find({ examId: exam._id }, { _id: 1 })).map((q) => q._id);
-  const lockedCount = (await RubricModel.distinct("questionId", { questionId: { $in: questionIds }, locked: true })).length;
-  if (exam.status === "draft" && lockedCount === questionIds.length) {
-    await ExamModel.updateOne({ _id: exam._id }, { status: "rubric_locked" });
-  }
+  // Answers that were waiting for this rubric can be graded now.
+  const waiting = await AnswerModel.find({ questionId: question._id, gradeStatus: "waiting_rubric" });
+  for (const answer of waiting) await queueGrade(answer);
+  await refreshExamStatus(exam._id);
   res.json({ rubric });
 });
