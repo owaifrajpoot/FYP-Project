@@ -18,6 +18,13 @@ export function useCurrentUser() {
   });
 }
 
+export function useAuthOptions() {
+  return useQuery({
+    queryKey: ["auth-options"],
+    queryFn: () => api.get<{ allowRegistration: boolean; firstUser: boolean; institutionName: string }>("/auth/options"),
+  });
+}
+
 export function useSignOut() {
   const client = useQueryClient();
   return useMutation({

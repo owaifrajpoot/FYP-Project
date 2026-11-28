@@ -1,14 +1,28 @@
-/** Shapes returned by the Node API (see apps/api). */
+/** Shapes returned by the Node API (apps/api). Rubric fields use the AI service's snake_case. */
+
+export type Role = "teacher" | "admin";
 
 export interface User {
   id: string;
   name: string;
   email: string;
-  role: "teacher" | "admin";
+  role: Role;
   department: string | null;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string | null;
 }
 
 export type ExamStatus = "draft" | "rubric_locked" | "grading" | "review" | "finalised";
+
+export interface ExamProgress {
+  questions: number;
+  totalMarks: number;
+  scripts: number;
+  approved: number;
+  graded: number;
+  needsCheck: number;
+}
 
 export interface Exam {
   _id: string;
@@ -17,6 +31,8 @@ export interface Exam {
   date?: string;
   status: ExamStatus;
   createdAt: string;
+  updatedAt: string;
+  progress?: ExamProgress;
 }
 
 export interface Question {
@@ -26,7 +42,7 @@ export interface Question {
   text: string;
   modelAnswer: string;
   maxMarks: number;
-  rubric: { version: number; locked: boolean } | null;
+  rubric: { version: number; locked: boolean; points: number } | null;
 }
 
 export type PointType = "required" | "any_valid_example" | "reasonable_argument" | "numeric";
@@ -63,6 +79,51 @@ export interface Rubric {
   draftedBy?: { provider?: string; model?: string; promptVersion?: string };
 }
 
+export interface Student {
+  id: string;
+  rollNo: string;
+  name: string;
+  section: string | null;
+}
+
+export interface Batch {
+  _id: string;
+  originalName: string;
+  size: number;
+  pagesPerScript: number;
+  status: "queued" | "processing" | "done" | "failed";
+  pageCount: number;
+  pagesDone: number;
+  scriptCount: number;
+  unusablePages: number;
+  error: string | null;
+  createdAt: string;
+}
+
+export type ScriptStatus = "processing" | "needs_check" | "grading" | "graded" | "approved";
+
+export interface ScriptFlag {
+  code: string;
+  message: string;
+}
+
+export interface ScriptSummary {
+  id: string;
+  source: "scan" | "typed";
+  status: ScriptStatus;
+  student: Student | null;
+  detectedRollNo: string | null;
+  flags: ScriptFlag[];
+  aiTotal: number | null;
+  finalTotal: number | null;
+  maxTotal: number | null;
+  confidence: number | null;
+  needsReview: boolean;
+  pageCount: number;
+  answers: { needsCheck: number; graded: number; total: number };
+  createdAt: string;
+}
+
 export type PointStatus = "covered" | "partial" | "missing" | "contradicted";
 
 export interface Flag {
@@ -82,18 +143,18 @@ export interface PointResult {
   confidence: number;
   agreement: number;
   pass_marks: number[];
+  judge: { agrees: boolean; suggested_marks: number | null; reason: string } | null;
   flags: Flag[];
 }
 
 export interface Grade {
   _id: string;
-  studentLabel: string;
-  transcript: string;
   rubricVersion: number;
   aiTotal: number;
   maxMarks: number;
+  confidence: number;
   needsReview: boolean;
-  status: "ai_graded" | "approved";
+  status: "ai_graded" | "approved" | "superseded";
   finalTotal: number | null;
   overrides: { pointId: string; aiMarks: number; teacherMarks: number; reason?: string; at: string }[];
   aiResult: {
@@ -107,4 +168,128 @@ export interface Grade {
     prompt_version: string;
   };
   createdAt: string;
+}
+
+export interface Answer {
+  _id: string;
+  questionNumber: number;
+  aiText: string;
+  text: string;
+  uncertain: { text: string; reason: string }[];
+  illegible: boolean;
+  hasDiagram: boolean;
+  notFound: boolean;
+  readingAgreement: number | null;
+  transcriptStatus: "needs_check" | "confirmed";
+  gradeStatus: "pending" | "waiting_rubric" | "queued" | "graded" | "failed";
+  gradeError: string | null;
+  pageIds: string[];
+}
+
+export interface PageInfo {
+  id: string;
+  index: number;
+  usable: boolean;
+  quality: { problems?: string[]; messages?: string[]; sharpness?: number };
+  perspectiveCorrected: boolean;
+  readStatus: string;
+}
+
+export interface ScriptDetail {
+  script: {
+    id: string;
+    examId: string;
+    source: "scan" | "typed";
+    status: ScriptStatus;
+    flags: ScriptFlag[];
+    detectedRollNo: string | null;
+    aiTotal: number | null;
+    finalTotal: number | null;
+    maxTotal: number | null;
+    confidence: number | null;
+    needsReview: boolean;
+    approvedAt: string | null;
+  };
+  student: Student | null;
+  pages: PageInfo[];
+  questions: {
+    id: string;
+    number: number;
+    text: string;
+    maxMarks: number;
+    answer: Answer | null;
+    grade: Grade | null;
+    effectiveMarks: Record<string, number> | null;
+    rubricPoints: RubricPoint[];
+  }[];
+}
+
+export interface ConsistencyFinding {
+  id: string;
+  status: "open" | "resolved";
+  similarity: number;
+  method: string;
+  question: { id: string; number: number; maxMarks: number } | null;
+  a: { answerId: string; scriptId: string | null; student: Student | null; text: string; marks: number };
+  b: { answerId: string; scriptId: string | null; student: Student | null; text: string; marks: number };
+  note: string | null;
+}
+
+export interface Results {
+  questions: { id: string; number: number; maxMarks: number }[];
+  rows: {
+    scriptId: string;
+    rollNo: string | null;
+    name: string | null;
+    status: ScriptStatus;
+    marks: Record<string, number | null>;
+    total: number | null;
+    aiTotal: number | null;
+    changedByTeacher: boolean;
+  }[];
+  stats: {
+    graded: number;
+    scripts: number;
+    approved: number;
+    maxTotal: number;
+    mean: number | null;
+    median: number | null;
+    min: number | null;
+    max: number | null;
+    changedByTeacher: number;
+    histogram: { from: number; to: number; count: number }[];
+    questions: { id: string; number: number; maxMarks: number; mean: number | null }[];
+  };
+}
+
+export interface ActivityEntry {
+  id: string;
+  action: string;
+  actor: string;
+  actorEmail?: string | null;
+  targetType: string;
+  targetId: string;
+  examId: string | null;
+  details: Record<string, unknown>;
+  at: string;
+}
+
+export interface AiHealth {
+  status: string;
+  provider: string;
+  model: string;
+  judge_provider: string;
+  second_reader: string;
+  embedding_provider: string;
+  grading_passes: number;
+  review_threshold: number;
+  prompts: Record<string, string>;
+}
+
+export interface SystemSettings {
+  gradingPasses: number;
+  reviewThreshold: number;
+  allowRegistration: boolean;
+  defaultPagesPerScript: number;
+  institutionName: string;
 }
