@@ -65,9 +65,9 @@ describe("auth", () => {
 
   it("rejects duplicate emails, weak passwords and wrong passwords", async () => {
     await signUp("b@uni.edu.pk");
-    const dup = await request(app).post("/api/auth/register").send({ name: "X", email: "b@uni.edu.pk", password: "secret123" });
+    const dup = await request(app).post("/api/auth/register").send({ name: "Other Teacher", email: "b@uni.edu.pk", password: "secret123" });
     expect(dup.status).toBe(409);
-    const weak = await request(app).post("/api/auth/register").send({ name: "X", email: "c@uni.edu.pk", password: "short" });
+    const weak = await request(app).post("/api/auth/register").send({ name: "Other Teacher", email: "c@uni.edu.pk", password: "short" });
     expect(weak.status).toBe(400);
     const wrong = await request(app).post("/api/auth/login").send({ email: "b@uni.edu.pk", password: "nope12345" });
     expect(wrong.status).toBe(401);
