@@ -1,0 +1,48 @@
+[project]
+name = "fyp-ai-service"
+version = "0.1.0"
+description = "AI service for the AI-Based Subjective Exam Checking System: rubric engine, grading engine and cross-checks."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "rapidfuzz>=3.9",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+# Real AI providers. Install the ones you use, or all of them with `uv sync --extra providers`.
+providers = [
+    "google-genai>=1.0",
+    "openai>=1.40",
+    "anthropic>=0.40",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

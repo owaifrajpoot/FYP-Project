@@ -1,0 +1,72 @@
+# One command starts the whole system:  docker compose up --build
+# Infrastructure only (when running the apps with npm/uv):  docker compose up mongo redis minio
+#
+# Web app:      http://localhost:5173
+# API:          http://localhost:4000/api/health
+# AI service:   http://localhost:8000/docs
+# MinIO admin:  http://localhost:9001  (minioadmin / minioadmin)
+
+services:
+  mongo:
+    image: mongo:7
+    # A single-node replica set, so the API can use transactions when finalising marks.
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["27017:27017"]
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --eval "try { rs.status().ok } catch (e)
+          { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'localhost:27017'}]}).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+
+  ai:
+    build: ./services/ai
+    env_file: [{ path: .env, required: false }]
+    environment:
+      AI_PROVIDER: ${AI_PROVIDER:-fake}
+    ports: ["8000:8000"]
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: [{ path: .env, required: false }]
+    environment:
+      MONGO_URI: mongodb://mongo:27017/fyp?replicaSet=rs0&directConnection=true
+      REDIS_URL: redis://redis:6379
+      AI_SERVICE_URL: http://ai:8000
+      S3_ENDPOINT: http://minio:9000
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-please}
+    ports: ["4000:4000"]
+    depends_on:
+      mongo: { condition: service_healthy }
+      ai: { condition: service_started }
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    ports: ["5173:80"]
+    depends_on: [api]
+
+volumes:
+  mongo-data:
+  minio-data:

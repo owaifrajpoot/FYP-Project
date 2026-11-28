@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* Design tokens: an examiner's desk. Cool answer-sheet paper, blue-black ink, red marking ink
+   reserved for marks and teacher decisions, yellow highlighter for the student's evidence. */
+@theme {
+  --color-paper: #f7f9fc;
+  --color-sheet: #ffffff;
+  --color-rule: #d5deeb;
+  --color-ink: #17223b;
+  --color-ink-soft: #4a5670;
+  --color-ink-faint: #7a859c;
+  --color-marking: #c21f39;
+  --color-marking-soft: #fbe9ec;
+  --color-highlight: #fff0a3;
+  --color-verified: #24704a;
+  --color-verified-soft: #e3f2ea;
+  --color-caution: #9a5b00;
+  --color-caution-soft: #fdf1dc;
+
+  --font-sans: "Public Sans", system-ui, sans-serif;
+  --font-reading: "Literata", Georgia, serif;
+}
+
+@layer base {
+  html {
+    color: var(--color-ink);
+    background: var(--color-paper);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-ink bg-ink px-4 py-2
+      text-sm font-semibold text-white transition-colors hover:bg-ink-soft disabled:cursor-not-allowed
+      disabled:opacity-50;
+  }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-rule bg-sheet px-4 py-2
+      text-sm font-semibold text-ink transition-colors hover:border-ink-faint disabled:cursor-not-allowed
+      disabled:opacity-50;
+  }
+  .btn-marking {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-marking bg-marking px-4
+      py-2 text-sm font-semibold text-white transition-colors hover:bg-[#a3182f] disabled:opacity-50;
+  }
+  .field {
+    @apply w-full rounded-md border border-rule bg-sheet px-3 py-2 text-sm text-ink placeholder:text-ink-faint
+      focus:border-ink focus:outline-none;
+  }
+  .label {
+    @apply mb-1 block text-sm font-medium text-ink-soft;
+  }
+  /* The student's own words, set as a readable text on a ruled sheet. */
+  .answer-sheet {
+    @apply rounded-md border border-rule bg-sheet px-5 py-4 font-reading text-[15px] leading-7 text-ink;
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 27px,
+      var(--color-rule) 27px,
+      var(--color-rule) 28px
+    );
+    /* Puts each rule just under a text line's baseline (16px padding, 28px line height). */
+    background-position: 0 11px;
+  }
+}
