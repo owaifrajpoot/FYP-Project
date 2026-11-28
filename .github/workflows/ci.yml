@@ -19,6 +19,11 @@ jobs:
       - run: uv run ruff check app tests
       - run: uv run ruff format --check app tests
       - run: uv run pytest -q
+      - name: Evaluation toolkit (offline)
+        run: |
+          uv run ruff check --config pyproject.toml ../../evaluation
+          uv run ruff format --check --config pyproject.toml ../../evaluation
+          uv run pytest -q ../../evaluation/tests
 
   api:
     name: Node API

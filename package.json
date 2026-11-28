@@ -1,18 +1,23 @@
 {
   "name": "fyp-exam-checker",
   "private": true,
-  "description": "AI-Based Subjective Exam Checking System – Final Year Project, Air University Multan",
+  "description": "AI-Based Subjective Exam Checking System \u2013 Final Year Project, Air University Multan",
   "workspaces": [
     "apps/api",
     "apps/web"
   ],
   "scripts": {
+    "setup": "node scripts/setup-env.mjs && npm install && cd services/ai && uv sync --extra providers",
+    "dev": "node scripts/dev.mjs",
     "dev:api": "npm run dev -w apps/api",
     "dev:web": "npm run dev -w apps/web",
     "build": "npm run build -w apps/api && npm run build -w apps/web",
     "test": "npm run test -w apps/api && npm run test -w apps/web",
     "typecheck": "npm run typecheck -w apps/api && npm run typecheck -w apps/web",
-    "lint": "npm run lint -w apps/api && npm run lint -w apps/web"
+    "lint": "npm run lint -w apps/api && npm run lint -w apps/web",
+    "test:ai": "cd services/ai && uv run pytest -q",
+    "eval:grading": "cd services/ai && uv run python ../../evaluation/run_grading.py",
+    "eval:ocr": "cd services/ai && uv run python ../../evaluation/run_ocr.py"
   },
   "engines": {
     "node": ">=22"

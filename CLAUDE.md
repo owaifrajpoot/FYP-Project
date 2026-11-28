@@ -31,9 +31,15 @@ This is a Final Year Project: an AI-based subjective exam checking system. Read 
 - Never commit `.env`, API keys, or real student scripts (`evaluation/data/` is git-ignored).
 - Tests must not call paid APIs: use `FakeProvider` / `ScriptedProvider` in Python and mock
   `aiClient` in Node.
+- Runtime needs no Docker: `MONGO_URI=embedded` runs MongoDB inside the API, background work uses
+  the Mongo-backed job queue (`apps/api/src/lib/jobs.ts`), files go to local disk (`DATA_DIR`).
+- The product is called Fairmark (`APP_NAME` in `apps/web/src/lib/format.ts`). Design tokens live in
+  `apps/web/src/index.css`; fonts are self-hosted in `apps/web/public/fonts`.
 
 ## Commands
 
 - AI service: `cd services/ai && uv run pytest && uv run ruff check app tests && uv run ruff format --check app tests`
 - API: `npm run typecheck -w apps/api && npm run test -w apps/api`
 - Web: `npm run test -w apps/web && npm run build -w apps/web`
+- Evaluation: `cd services/ai && uv run pytest ../../evaluation/tests`
+- Run everything: `npm run dev` (Windows: `start.bat`; first time `setup.bat`)
