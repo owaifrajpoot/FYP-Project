@@ -75,3 +75,12 @@ def test_bad_inputs_raise_image_error():
 )
 def test_parse_cover_code(payload, expected):
     assert parse_cover_code(payload) == expected
+
+
+def test_blurry_photo_inside_a_pdf_is_still_rejected(inner_page):
+    """Regression: PDF re-rendering adds artifacts that once made blurry pages look sharp."""
+    pdf = make_pdf([photograph(inner_page.image, 5, "bad"), photograph(inner_page.image, 6, "normal")])
+    rendered = pdf_pages(PdfPagesRequest(pdf_b64=base64.b64encode(pdf).decode(), count=2))
+    bad, good = (process_image(base64.b64decode(p.image_b64)).quality for p in rendered.pages)
+    assert not bad.usable and "BLURRY" in bad.problems
+    assert good.usable, good.problems

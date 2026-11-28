@@ -88,6 +88,7 @@ export interface AiQualityReport {
   width: number;
   height: number;
   sharpness: number;
+  edge_ratio: number;
   paper_brightness: number;
   ink_contrast: number;
   lighting_spread: number;

@@ -28,6 +28,7 @@ class QualityReport(BaseModel):
     width: int
     height: int
     sharpness: float
+    edge_ratio: float
     paper_brightness: float
     ink_contrast: float
     lighting_spread: float

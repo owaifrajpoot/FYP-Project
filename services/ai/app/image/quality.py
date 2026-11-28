@@ -1,8 +1,11 @@
 """Page quality checks: catch pages that cannot be read reliably before any AI sees them.
 
-Sharpness and resolution are measured on the photo as taken; paper brightness, ink contrast and
-lighting are measured on the page itself (after the sheet has been found and straightened), so
-a dark table around the page does not count against it.
+Resolution is measured on the photo as taken; everything else (sharpness, paper brightness, ink
+contrast, lighting) on the page itself, after the sheet has been found and straightened. Measuring
+sharpness on the whole photo is misleading: the sharp edge between the page and the table, or
+compression artifacts after a photo is embedded in a PDF, can make a blurry page look sharp.
+Two independent blur measures are used: the variance of the Laplacian, and the strength of the
+strongest ink edges relative to the ink contrast (edge_ratio).
 
 Thresholds are starting values calibrated on our synthetic scans and photos; tune them on real
 scans (Iteration 5) and record the final values in the report.
@@ -18,7 +21,8 @@ import numpy as np
 from .codec import to_gray
 
 MIN_SIDE_PX = 900  # an A4 page below ~110 DPI loses small handwriting
-BLUR_MIN = 25.0  # variance of the Laplacian, measured at WORK_SIDE
+BLUR_MIN = 25.0  # variance of the Laplacian on the page, measured at WORK_SIDE
+EDGE_RATIO_MIN = 2.0  # 99.9th-percentile gradient / ink contrast; blurry pages fall near 1
 PAPER_DARK_MAX = 110.0  # 90th-percentile brightness of the page: below this the paper is too dark
 INK_CONTRAST_MIN = 70.0  # paper brightness minus darkest-ink brightness
 UNEVEN_LIGHT_MAX = 60.0  # brightness spread of the paper background
@@ -44,6 +48,7 @@ class Quality:
     width: int
     height: int
     sharpness: float
+    edge_ratio: float
     paper_brightness: float
     ink_contrast: float
     lighting_spread: float
@@ -68,9 +73,8 @@ def assess(photo: np.ndarray, page: np.ndarray | None = None) -> Quality:
     """`photo` is the image as taken; `page` the found, straightened sheet (defaults to photo)."""
     gray = to_gray(photo)
     h, w = gray.shape
-    sharpness = float(cv2.Laplacian(_work(gray), cv2.CV_64F).var())
-
     sheet = _work(to_gray(page) if page is not None else gray)
+    sharpness = float(cv2.Laplacian(sheet, cv2.CV_64F).var())
     # Ignore a thin border, where warping can leave background.
     bh, bw = sheet.shape
     sheet = sheet[int(bh * 0.03) : int(bh * 0.97), int(bw * 0.03) : int(bw * 0.97)]
@@ -80,13 +84,15 @@ def assess(photo: np.ndarray, page: np.ndarray | None = None) -> Quality:
         cv2.morphologyEx(sheet, cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8)), (0, 0), 25
     )
     spread = float(np.percentile(background, 95) - np.percentile(background, 5))
+    gradient = np.hypot(cv2.Sobel(sheet, cv2.CV_64F, 1, 0), cv2.Sobel(sheet, cv2.CV_64F, 0, 1))
+    edge_ratio = float(np.percentile(gradient, 99.9) / max(paper - ink, 1.0))
     ink_mask = cv2.adaptiveThreshold(sheet, 1, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 31, 25)
     ink_ratio = float(ink_mask.mean())
 
     problems: list[str] = []
     if min(h, w) < MIN_SIDE_PX:
         problems.append("LOW_RESOLUTION")
-    if sharpness < BLUR_MIN:
+    if sharpness < BLUR_MIN or edge_ratio < EDGE_RATIO_MIN:
         problems.append("BLURRY")
     if paper < PAPER_DARK_MAX:
         problems.append("TOO_DARK")
@@ -101,6 +107,7 @@ def assess(photo: np.ndarray, page: np.ndarray | None = None) -> Quality:
         width=w,
         height=h,
         sharpness=round(sharpness, 1),
+        edge_ratio=round(edge_ratio, 2),
         paper_brightness=round(paper, 1),
         ink_contrast=round(paper - ink, 1),
         lighting_spread=round(spread, 1),
