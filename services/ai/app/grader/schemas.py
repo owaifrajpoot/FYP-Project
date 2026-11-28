@@ -27,6 +27,7 @@ class FlagCode(StrEnum):
     UNIT_MISSING = "UNIT_MISSING"
     INJECTION_SUSPECTED = "INJECTION_SUSPECTED"
     EMPTY_ANSWER = "EMPTY_ANSWER"
+    MEANING_MISMATCH = "MEANING_MISMATCH"  # evidence does not seem to express the rubric point
 
 
 class Flag(BaseModel):
@@ -94,6 +95,7 @@ class GradeRequest(BaseModel):
     rubric: Rubric
     transcript: str
     passes: int | None = Field(default=None, ge=1, le=7)
+    review_threshold: float | None = Field(default=None, ge=0, le=1)
     calibration: list[CalibrationExample] = Field(default_factory=list)
 
 

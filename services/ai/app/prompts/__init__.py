@@ -19,6 +19,7 @@ ACTIVE_VERSIONS: dict[str, int] = {
     "rubric_draft": 1,
     "grade_points": 1,
     "judge_point": 1,
+    "read_page": 1,
 }
 
 

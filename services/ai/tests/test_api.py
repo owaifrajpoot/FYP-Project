@@ -87,3 +87,50 @@ def test_grade_refuses_invalid_rubric():
         },
     )
     assert res.status_code == 422
+
+
+def test_image_and_pdf_endpoints():
+    import base64
+
+    from app.devtools.synth import SAMPLE_STUDENTS, draw_answer_page, make_pdf, to_jpeg_bytes
+
+    page = draw_answer_page(SAMPLE_STUDENTS[0], [1], exam_id="e9", cover=True, page_no=1, seed=2)
+    c = client()
+    res = c.post(
+        "/v1/image/process", json={"image_b64": base64.b64encode(to_jpeg_bytes(page.image)).decode()}
+    )
+    assert res.status_code == 200 and res.json()["cover"]["roll_no"] == "233101"
+    pdf = base64.b64encode(make_pdf([page.image])).decode()
+    pages = c.post("/v1/pdf/pages", json={"pdf_b64": pdf, "dpi": 72}).json()
+    assert pages["page_count"] == 1 and len(pages["pages"]) == 1
+    bad = c.post("/v1/image/process", json={"image_b64": base64.b64encode(b"nope-not-image").decode()})
+    assert bad.status_code == 422
+
+
+def test_read_page_with_fake_provider_asks_for_typing():
+    import base64
+
+    from app.devtools.synth import SAMPLE_STUDENTS, draw_answer_page, to_jpeg_bytes
+
+    page = draw_answer_page(SAMPLE_STUDENTS[0], [1], exam_id="e9", cover=False, page_no=1, seed=2)
+    res = client().post(
+        "/v1/read/page",
+        json={
+            "page_id": "p",
+            "image_b64": base64.b64encode(to_jpeg_bytes(page.image)).decode(),
+            "question_numbers": [1],
+        },
+    )
+    assert res.status_code == 200 and res.json()["needs_check"] is True
+
+
+def test_consistency_endpoint():
+    body = {
+        "max_marks": 4,
+        "items": [
+            {"id": "a", "text": "Plants use sunlight to make food", "marks": 4},
+            {"id": "b", "text": "Plants use sunlight to make food.", "marks": 1},
+        ],
+    }
+    res = client().post("/v1/consistency", json=body).json()
+    assert res["findings"][0]["a"] == "a"

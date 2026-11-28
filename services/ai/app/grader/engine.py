@@ -26,9 +26,10 @@ from collections import Counter
 from pydantic import ValidationError
 
 from ..checks import check_numeric, detect_injection, fence_student_text, verify_evidence
+from ..checks.similarity import cosine
 from ..config import Settings
 from ..prompts import load_prompt
-from ..providers import LLMProvider, LLMRequest, ProviderError, parse_json_object
+from ..providers import EmbeddingProvider, LLMProvider, LLMRequest, ProviderError, parse_json_object
 from ..rubric.schemas import PointType, Rubric, RubricPoint
 from ..rubric.validation import rubric_hash
 from .schemas import (
@@ -161,9 +162,11 @@ class GradingEngine:
         provider: LLMProvider,
         settings: Settings,
         judge: LLMProvider | None = None,
+        embedder: EmbeddingProvider | None = None,
     ) -> None:
         self.provider = provider
         self.judge = judge
+        self.embedder = embedder
         self.settings = settings
         self.prompt = load_prompt("grade_points")
         self.judge_prompt = load_prompt("judge_point")
@@ -195,10 +198,12 @@ class GradingEngine:
             )
 
         points = [self._combine_point(req, point, passes) for point in req.rubric.points]
+        if self.embedder is not None:
+            await self._meaning_check(req, points)
         if self.judge is not None:
-            await self._apply_judge(req, points)
+            await self._apply_judge(req, points, req.review_threshold)
 
-        threshold = self.settings.review_threshold
+        threshold = req.review_threshold or self.settings.review_threshold
         for pr in points:
             if pr.confidence < threshold and not any(f.code == FlagCode.LOW_CONFIDENCE for f in pr.flags):
                 pr.flags.append(
@@ -420,13 +425,43 @@ class GradingEngine:
 
     # ------------------------------------------------------------ second-model judge
 
-    async def _apply_judge(self, req: GradeRequest, points: list[PointResult]) -> None:
+    async def _meaning_check(self, req: GradeRequest, points: list[PointResult]) -> None:
+        """Check 5: awarded evidence should be semantically close to its rubric point."""
+        assert self.embedder is not None
         by_id = {p.id: p for p in req.rubric.points}
         targets = [
-            p
-            for p in points
-            if self.settings.judge_all_points or p.confidence < self.settings.review_threshold
+            pr
+            for pr in points
+            if pr.marks > EPS and pr.evidence and by_id[pr.point_id].type != PointType.NUMERIC
         ]
+        if not targets:
+            return
+        texts: list[str] = []
+        for pr in targets:
+            point = by_id[pr.point_id]
+            texts += [" ".join([point.description, *point.acceptable_variants]), pr.evidence or ""]
+        try:
+            vectors = await self.embedder.embed(texts)
+        except ProviderError:
+            return
+        for i, pr in enumerate(targets):
+            similarity = cosine(vectors[2 * i], vectors[2 * i + 1])
+            if similarity < self.settings.meaning_min_similarity:
+                pr.flags.append(
+                    Flag(
+                        code=FlagCode.MEANING_MISMATCH,
+                        message=f"The quoted evidence seems unrelated to this point "
+                        f"(similarity {similarity:.2f}).",
+                    )
+                )
+                pr.confidence = min(pr.confidence, UNVERIFIED_EVIDENCE_CONFIDENCE_CAP)
+
+    async def _apply_judge(
+        self, req: GradeRequest, points: list[PointResult], threshold: float | None = None
+    ) -> None:
+        by_id = {p.id: p for p in req.rubric.points}
+        limit = threshold or self.settings.review_threshold
+        targets = [p for p in points if self.settings.judge_all_points or p.confidence < limit]
         verdicts = await asyncio.gather(*[self._judge_point(req, by_id[p.point_id], p) for p in targets])
         for pr, judged in zip(targets, verdicts, strict=True):
             pr.judge = judged

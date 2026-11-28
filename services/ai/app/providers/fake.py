@@ -66,6 +66,7 @@ class FakeProvider:
             "rubric_draft": self._draft,
             "grade_points": self._grade,
             "judge_point": self._judge,
+            "read_page": self._read,
         }.get(request.task)
         if handler is None:
             raise ProviderError(f"FakeProvider does not support task '{request.task}'")
@@ -121,6 +122,11 @@ class FakeProvider:
                 }
             )
         return {"verdicts": verdicts}
+
+    @staticmethod
+    def _read(ctx: dict[str, Any]) -> dict[str, Any]:
+        # The fake provider cannot see images; the reader reports that to the teacher.
+        return {"roll_number": None, "answers": []}
 
     @staticmethod
     def _judge(ctx: dict[str, Any]) -> dict[str, Any]:

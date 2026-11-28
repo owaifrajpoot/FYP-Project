@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ProviderName = Literal["fake", "gemini", "openai", "anthropic"]
+ProviderName = Literal["fake", "gemini", "openai", "anthropic", "ollama"]
 
 
 class Settings(BaseSettings):
@@ -13,15 +13,26 @@ class Settings(BaseSettings):
 
     ai_service_token: str = ""
 
+    # Model used for rubric drafting, grading and the first handwriting read.
     ai_provider: ProviderName = "fake"
+    # Second model that reviews uncertain grading verdicts (cross-check 3).
     ai_judge_provider: ProviderName | Literal["none"] = "none"
+    # Second handwriting read (cross-check 1): "same" re-reads with the main model.
+    ai_reader2_provider: ProviderName | Literal["none", "same"] = "same"
+    # Embeddings for the meaning check and class consistency; "none" uses word similarity.
+    ai_embedding_provider: Literal["none", "gemini", "openai", "ollama"] = "none"
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    gemini_embed_model: str = "gemini-embedding-001"
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
+    openai_embed_model: str = "text-embedding-3-small"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-4-5"
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5vl:7b"
+    ollama_embed_model: str = "nomic-embed-text"
 
     grading_passes: int = 3
     # Confidence at or above this is "confident"; below it the answer needs teacher review.
@@ -30,6 +41,8 @@ class Settings(BaseSettings):
     judge_all_points: bool = False
     # Minimum fuzzy-match score (0-100) for quoted evidence to count as present in the transcript.
     evidence_match_threshold: float = 90.0
+    # Meaning check: evidence-to-rubric-point similarity below this is flagged (embeddings only).
+    meaning_min_similarity: float = 0.35
 
 
 @lru_cache

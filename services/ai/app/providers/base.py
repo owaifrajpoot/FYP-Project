@@ -29,6 +29,8 @@ class LLMRequest:
     task: str
     context: dict[str, Any] = field(default_factory=dict)
     temperature: float = 0.0
+    # Images sent with the prompt, as (bytes, mime type), e.g. a scanned page for reading.
+    images: tuple[tuple[bytes, str], ...] = ()
 
 
 class LLMProvider(Protocol):
@@ -37,6 +39,15 @@ class LLMProvider(Protocol):
 
     async def generate_json(self, request: LLMRequest) -> str:
         """Return the model's raw text answer (expected to contain one JSON object)."""
+        ...
+
+
+class EmbeddingProvider(Protocol):
+    name: str
+    model: str
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        """One embedding vector per input text."""
         ...
 
 
