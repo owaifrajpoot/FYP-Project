@@ -1,7 +1,7 @@
 /** Small fetch wrapper for the Node API. The session lives in an httpOnly cookie. */
 
 /** Online demo build (`npm run build:demo`): requests are answered in the browser from sample data. */
-export const IS_DEMO = import.meta.env.VITE_DEMO === "1";
+export const IS_DEMO = import.meta.env.MODE === "demo";
 
 export class ApiError extends Error {
   constructor(
