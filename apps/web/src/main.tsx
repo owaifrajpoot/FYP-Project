@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, MemoryRouter } from "react-router";
 
 import { App } from "./App";
+import { DemoBanner } from "./components/DemoBanner";
 import { ToastProvider } from "./components/Toast";
-import { ApiError } from "./lib/api";
+import { ApiError, IS_DEMO } from "./lib/api";
 import "./index.css";
+
+// The online demo runs inside a hosted, sandboxed page, so it keeps its route in memory instead of the URL.
+const Router = IS_DEMO ? MemoryRouter : BrowserRouter;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,9 +25,10 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <BrowserRouter>
+        <Router>
           <App />
-        </BrowserRouter>
+          {IS_DEMO && <DemoBanner />}
+        </Router>
       </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,

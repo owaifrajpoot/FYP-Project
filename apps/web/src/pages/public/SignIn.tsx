@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { Logo } from "../../components/AppShell";
 import { PaperStack3D } from "../../components/PaperStack3D";
 import { ErrorNote, Spinner } from "../../components/ui";
-import { api } from "../../lib/api";
+import { api, IS_DEMO } from "../../lib/api";
 import { useAuthOptions, useCurrentUser } from "../../lib/auth";
 import type { User } from "../../lib/types";
 
@@ -123,9 +123,9 @@ export function SignIn({ mode: initial = "signin" }: { mode?: "signin" | "regist
             <p className="mt-6 text-center text-sm text-muted">Accounts are created by your administrator.</p>
           )}
 
-          {import.meta.env.DEV && mode === "signin" && (
+          {(import.meta.env.DEV || IS_DEMO) && mode === "signin" && (
             <div className="mt-10 rounded-xl border border-dashed border-line-strong p-4 text-[13px] text-muted">
-              <p className="font-semibold text-text">Demo accounts (development only)</p>
+              <p className="font-semibold text-text">{IS_DEMO ? "Demo accounts (any password works)" : "Demo accounts (development only)"}</p>
               <p className="mt-1">teacher@examchecker.test · Teacher@12345</p>
               <p>admin@examchecker.test · Admin@12345</p>
             </div>

@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3, FileSpreadsheet, FileText, Printer } from "lucide-react";
 import { Link } from "react-router";
 
+import { useToast } from "../../../components/Toast";
 import { Empty, ErrorNote, Loading, Pill, Stat } from "../../../components/ui";
-import { api } from "../../../lib/api";
+import { api, IS_DEMO } from "../../../lib/api";
 import { num, SCRIPT_STATUS } from "../../../lib/format";
 import type { Results as ResultsData } from "../../../lib/types";
 import { useExamId } from "./useExam";
@@ -60,6 +61,7 @@ function QuestionMeans({ stats }: { stats: ResultsData["stats"]["questions"] }) 
 
 export function Results() {
   const examId = useExamId();
+  const toast = useToast();
   const query = useQuery({ queryKey: ["results", examId], queryFn: () => api.get<ResultsData>(`/exams/${examId}/results`) });
   if (query.isLoading) return <Loading />;
   if (query.error) return <ErrorNote error={query.error} />;
@@ -78,15 +80,35 @@ export function Results() {
           {stats.approved} of {stats.scripts} scripts approved · {stats.changedByTeacher} had marks changed by you
         </p>
         <div className="flex flex-wrap gap-2">
-          <a className="btn-quiet" href={`/api/exams/${examId}/results.xlsx`}>
-            <FileSpreadsheet className="h-4 w-4" aria-hidden /> Excel award list
-          </a>
-          <a className="btn-quiet" href={`/api/exams/${examId}/results.csv`}>
-            <FileText className="h-4 w-4" aria-hidden /> CSV
-          </a>
-          <button className="btn-quiet" onClick={() => window.print()}>
-            <Printer className="h-4 w-4" aria-hidden /> Print
-          </button>
+          {IS_DEMO ? (
+            <button
+              className="btn-quiet"
+              onClick={() =>
+                void import("../../../demo/mockApi").then(({ demoResultsCsv }) =>
+                  navigator.clipboard.writeText(demoResultsCsv(examId)).then(
+                    () => toast("Results copied as CSV. Paste them into Excel."),
+                    () => toast("Copying isn't allowed here. Downloads work in the full app.", "error"),
+                  ),
+                )
+              }
+            >
+              <FileText className="h-4 w-4" aria-hidden /> Copy as CSV
+            </button>
+          ) : (
+            <>
+              <a className="btn-quiet" href={`/api/exams/${examId}/results.xlsx`}>
+                <FileSpreadsheet className="h-4 w-4" aria-hidden /> Excel award list
+              </a>
+              <a className="btn-quiet" href={`/api/exams/${examId}/results.csv`}>
+                <FileText className="h-4 w-4" aria-hidden /> CSV
+              </a>
+            </>
+          )}
+          {!IS_DEMO && (
+            <button className="btn-quiet" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" aria-hidden /> Print
+            </button>
+          )}
         </div>
       </div>
 

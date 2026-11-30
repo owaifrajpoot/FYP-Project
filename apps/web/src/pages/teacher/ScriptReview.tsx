@@ -84,7 +84,7 @@ function PageViewer({ pages }: { pages: ScriptDetail["pages"] }) {
       <div className={`bg-[#e9ebf3] ${zoom ? "max-h-[78vh] overflow-auto" : ""}`}>
         <img
           key={`${page.id}-${variant}`}
-          src={`/api/pages/${page.id}/image?variant=${variant}`}
+          src={(variant === "original" ? page.originalUrl : page.imageUrl) ?? `/api/pages/${page.id}/image?variant=${variant}`}
           alt={`Scanned page ${current + 1}`}
           className={zoom ? "w-[180%] max-w-none" : "mx-auto max-h-[72vh] w-auto"}
         />
@@ -98,7 +98,7 @@ function PageViewer({ pages }: { pages: ScriptDetail["pages"] }) {
               className={`relative h-20 w-14 shrink-0 overflow-hidden rounded-md border-2 ${i === current ? "border-primary" : "border-transparent"}`}
               aria-label={`Show page ${i + 1}`}
             >
-              <img src={`/api/pages/${p.id}/image`} alt="" className="h-full w-full object-cover" loading="lazy" />
+              <img src={p.imageUrl ?? `/api/pages/${p.id}/image`} alt="" className="h-full w-full object-cover" loading="lazy" />
               {!p.usable && <span className="absolute inset-0 grid place-items-center bg-mark/40 text-[10px] font-bold text-white">!</span>}
             </button>
           ))}

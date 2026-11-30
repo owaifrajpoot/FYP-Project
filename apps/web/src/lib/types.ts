@@ -211,7 +211,7 @@ export interface ScriptDetail {
     approvedAt: string | null;
   };
   student: Student | null;
-  pages: PageInfo[];
+  pages: (PageInfo & { imageUrl?: string; originalUrl?: string })[];
   questions: {
     id: string;
     number: number;

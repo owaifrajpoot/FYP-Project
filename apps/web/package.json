@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "lint": "tsc -b",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:demo": "tsc -b && vite build --mode demo"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.76.0",

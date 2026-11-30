@@ -1,5 +1,8 @@
 /** Small fetch wrapper for the Node API. The session lives in an httpOnly cookie. */
 
+/** Online demo build (`npm run build:demo`): requests are answered in the browser from sample data. */
+export const IS_DEMO = import.meta.env.VITE_DEMO === "1";
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -11,6 +14,10 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (IS_DEMO) {
+    const { demoRequest } = await import("../demo/mockApi");
+    return demoRequest<T>(method, path, body);
+  }
   let response: Response;
   const isForm = body instanceof FormData;
   try {
