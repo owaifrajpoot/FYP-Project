@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, FileSearch, ListChecks, Scale, Sparkles } from "lucide-react";
+import { ArrowRight, FileSearch, ListChecks, Scale, Sparkles, UserCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import { ErrorNote, Loading, PageHeader, Pill, Spinner } from "../../components/ui";
 import { api } from "../../lib/api";
 import { useCurrentUser } from "../../lib/auth";
-import { ACTIONS, EXAM_STATUS, when } from "../../lib/format";
+import { ACTIONS, EXAM_STATUS, firstName, when } from "../../lib/format";
 import type { ActivityEntry, ExamStatus } from "../../lib/types";
 
 interface DashboardData {
@@ -14,6 +14,7 @@ interface DashboardData {
     exams: number;
     scripts: number;
     needsCheck: number;
+    needsIdentity?: number;
     needsReview: number;
     graded: number;
     approved: number;
@@ -22,12 +23,6 @@ interface DashboardData {
   };
   recentExams: { _id: string; title: string; course?: string; status: ExamStatus }[];
   activity: ActivityEntry[];
-}
-
-/** "Dr. Sana Malik" -> "Sana": skip honorifics so the greeting reads naturally. */
-function firstName(name: string) {
-  const parts = name.split(/\s+/).filter((w) => !/^(dr|mr|mrs|ms|miss|prof|sir|engr)\.?$/i.test(w));
-  return parts[0] ?? name;
 }
 
 function greeting() {
@@ -94,6 +89,17 @@ export function Dashboard() {
       {data && (
         <div className="grid gap-8 xl:grid-cols-[1fr_340px]">
           <div className="space-y-8">
+            {(data.counts.needsIdentity ?? 0) > 0 && (
+              <section aria-label="Papers to confirm">
+                <Task
+                  to={examLink("identity")}
+                  icon={<UserCheck className="h-5 w-5" />}
+                  count={data.counts.needsIdentity ?? 0}
+                  title="papers to confirm"
+                  text="Papers whose name or roll number couldn't be matched for sure. They are marked once you confirm the student."
+                />
+              </section>
+            )}
             <section aria-label="Your tasks" className="grid gap-3 md:grid-cols-3">
               <Task
                 to={examLink("scripts")}

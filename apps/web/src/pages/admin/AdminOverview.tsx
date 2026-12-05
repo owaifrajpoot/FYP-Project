@@ -12,6 +12,11 @@ interface Overview {
   jobs: Record<string, number>;
   failedJobs: { id: string; type: string; error: string | null; attempts: number; at: string }[];
   ai: AiHealth | null;
+  aiUsage?: {
+    today: { calls: number; cached: number; limitHits: number };
+    paused: { until: string; daily: boolean; message: string | null } | null;
+    cachedAnswers: number;
+  };
   database: string;
 }
 
@@ -59,8 +64,11 @@ export function AdminOverview() {
                 )}
               </p>
               <p>
-                Second reader: {d.ai.second_reader} · judge: {d.ai.judge_provider}
+                Second reading: {d.ai.second_reader === "same" ? "same model again" : d.ai.second_reader}
+                {d.ai.second_reader_model ? ` (${d.ai.second_reader_model})` : ""} · second opinion:{" "}
+                {d.ai.judge_provider === "none" ? "off" : `${d.ai.judge_provider}${d.ai.judge_model ? ` (${d.ai.judge_model})` : ""}`}
               </p>
+              {d.ai.requests_per_minute ? <p>Paced to {d.ai.requests_per_minute} requests a minute</p> : null}
             </>
           ) : (
             "Not reachable. Start it with npm run dev, or check AI_SERVICE_URL."
@@ -73,6 +81,27 @@ export function AdminOverview() {
           {d.jobs.running ?? 0} running · {d.jobs.queued ?? 0} queued · {d.jobs.done ?? 0} done · {d.jobs.failed ?? 0} failed
         </Health>
       </div>
+
+      {d.aiUsage && (
+        <section className="panel mt-4 flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4 text-sm" aria-label="AI usage today">
+          <p className="font-semibold text-ink">AI usage today</p>
+          <p>
+            <span className="font-display text-2xl font-bold tabular-nums">{d.aiUsage.today.calls}</span> requests to the AI
+          </p>
+          <p>
+            <span className="font-display text-2xl font-bold tabular-nums text-ok">{d.aiUsage.today.cached}</span> reused for free
+          </p>
+          <p className="text-muted">{d.aiUsage.cachedAnswers} saved answers in total</p>
+          {d.aiUsage.paused ? (
+            <p className="rounded-lg bg-warn-soft px-3 py-1.5 text-[#6b4300]">
+              Paused by the provider's {d.aiUsage.paused.daily ? "daily" : "per-minute"} limit until{" "}
+              {new Date(d.aiUsage.paused.until).toLocaleString()}
+            </p>
+          ) : d.aiUsage.today.limitHits > 0 ? (
+            <p className="text-muted">Limit reached {d.aiUsage.today.limitHits}× today (resumed)</p>
+          ) : null}
+        </section>
+      )}
 
       <div className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Active teachers" value={d.counts.teachers} hint={`${d.counts.users} accounts in total`} />

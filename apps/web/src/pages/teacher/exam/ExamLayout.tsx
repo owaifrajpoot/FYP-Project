@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 
 import { Dialog } from "../../../components/Dialog";
+import { ExamChecklist } from "../../../components/ExamChecklist";
 import { useToast } from "../../../components/Toast";
 import { ErrorNote, Loading, Pill } from "../../../components/ui";
 import { api } from "../../../lib/api";
@@ -35,6 +36,7 @@ export function ExamLayout() {
     { to: "questions", label: "Questions", badge: lockedAll ? "✓" : questions.length ? `${questions.filter((q) => q.rubric?.locked).length}/${questions.length}` : null },
     { to: "students", label: "Students", badge: null },
     { to: "scripts", label: "Scripts", badge: p?.needsCheck ? String(p.needsCheck) : p?.scripts ? String(p.scripts) : null, warn: Boolean(p?.needsCheck) },
+    ...(p?.needsIdentity ? [{ to: "identity", label: "Who is this?", badge: String(p.needsIdentity), warn: true }] : []),
     { to: "review", label: "Review", badge: p?.graded ? String(p.graded) : null },
     { to: "consistency", label: "Fairness", badge: null },
     { to: "results", label: "Results", badge: null },
@@ -59,14 +61,18 @@ export function ExamLayout() {
           </div>
         </div>
         <div className="relative flex gap-2">
-          <Link to={`/exams/${examId}/answer-sheets`} className="btn-quiet">
-            <Printer className="h-4 w-4" aria-hidden /> Answer sheets
-          </Link>
           <button className="btn-quiet px-2.5" onClick={() => setMenu((m) => !m)} aria-label="More actions" aria-expanded={menu}>
             <MoreHorizontal className="h-4 w-4" />
           </button>
           {menu && (
-            <div className="absolute top-11 right-0 z-20 w-48 rounded-xl border border-line bg-surface p-1 shadow-xl">
+            <div className="absolute top-11 right-0 z-20 w-60 rounded-xl border border-line bg-surface p-1 shadow-xl">
+              <Link
+                to={`/exams/${examId}/answer-sheets`}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-paper"
+                onClick={() => setMenu(false)}
+              >
+                <Printer className="h-4 w-4" aria-hidden /> QR answer sheets (optional)
+              </Link>
               <button
                 className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-mark hover:bg-mark-soft"
                 onClick={() => {
@@ -81,7 +87,7 @@ export function ExamLayout() {
         </div>
       </header>
 
-      <nav className="-mx-1 mt-6 mb-7 flex gap-1 overflow-x-auto border-b border-line" aria-label="Exam sections">
+      <nav className="-mx-1 mt-6 mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Exam sections">
         {tabs.map((t) => (
           <NavLink
             key={t.to}
@@ -105,6 +111,8 @@ export function ExamLayout() {
           </NavLink>
         ))}
       </nav>
+
+      <ExamChecklist examId={examId} exam={e} questions={questions} />
 
       <Outlet />
 
