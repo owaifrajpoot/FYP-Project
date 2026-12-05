@@ -8,12 +8,37 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
 class ProviderError(RuntimeError):
     """Raised when a provider call fails (network, auth, quota, empty response)."""
+
+
+class QuotaExceeded(ProviderError):
+    """The provider refused the call because a usage limit was reached (HTTP 429).
+
+    This must never turn into a mark, a flag or an empty transcript: the work is not done, it is
+    only postponed. The Node API pauses the AI queue and retries after `retry_after` seconds.
+    """
+
+    def __init__(self, message: str, retry_after: int = 60, daily: bool = False) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+        self.daily = daily
+
+
+# Number of real model calls made while handling the current HTTP request. The API returns it in
+# the X-AI-Calls header so the Node API can show how much of the daily quota has been used.
+ai_calls: ContextVar[list[int] | None] = ContextVar("ai_calls", default=None)
+
+
+def count_call() -> None:
+    counter = ai_calls.get()
+    if counter is not None:
+        counter[0] += 1
 
 
 @dataclass(frozen=True)

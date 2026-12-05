@@ -190,6 +190,7 @@ resultsRouter.get("/dashboard", async (req: Request, res) => {
       exams: exams.length,
       scripts: Object.values(byStatus).reduce((s: number, n) => s + (n as number), 0),
       needsCheck: needsCheckAnswers,
+      needsIdentity: byStatus.needs_identity ?? 0,
       needsReview: reviewScripts,
       graded: byStatus.graded ?? 0,
       approved: byStatus.approved ?? 0,

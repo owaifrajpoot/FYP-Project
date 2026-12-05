@@ -61,7 +61,7 @@ describe("scanned scripts end to end", () => {
     const pdf = await readFile(path.join(SAMPLES, "batch-normal.pdf"));
     const upload = await agent
       .post(`/api/exams/${EXAM_ID}/batches`)
-      .field("pagesPerScript", "0")
+      .field("splitMode", "qr")
       .attach("file", pdf, { filename: "batch-normal.pdf", contentType: "application/pdf" });
     expect(upload.status, JSON.stringify(upload.body)).toBe(201);
     await runQueuedJobs(jobHandlers);
@@ -112,6 +112,7 @@ describe("scanned scripts end to end", () => {
     const pdf = await readFile(path.join(SAMPLES, "batch-bad.pdf"));
     const upload = await agent
       .post(`/api/exams/${EXAM_ID}/batches`)
+      .field("splitMode", "pages")
       .field("pagesPerScript", "2")
       .attach("file", pdf, { filename: "batch-bad.pdf", contentType: "application/pdf" });
     expect(upload.status).toBe(201);

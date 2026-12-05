@@ -77,7 +77,10 @@ export interface AiHealth {
   provider: string;
   model: string;
   judge_provider: string;
+  judge_model?: string | null;
   second_reader: string;
+  second_reader_model?: string | null;
+  requests_per_minute?: number;
   embedding_provider: string;
   grading_passes: number;
   review_threshold: number;
@@ -127,9 +130,21 @@ export interface AiPageAnswer {
   needs_check: boolean;
 }
 
+export type AiPageKind = "cover" | "extra_sheet" | "continuation" | "blank" | "unknown";
+
+export interface AiPageIdentity {
+  page_kind: AiPageKind;
+  roll_candidates: string[];
+  student_name: string | null;
+  extra_sheets: number | null;
+  uncertain: boolean;
+}
+
 export interface AiReadPageResult {
   page_id: string;
   roll_number: string | null;
+  /** Missing in readings stored before reader prompt v2. */
+  identity?: AiPageIdentity;
   answers: AiPageAnswer[];
   needs_check: boolean;
   reads: { provider: string; model: string; valid: boolean; output: string | null; error: string | null }[];

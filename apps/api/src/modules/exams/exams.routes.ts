@@ -54,14 +54,54 @@ async function progressFor(examIds: Types.ObjectId[]) {
       { $group: { _id: "$examId", n: { $sum: 1 } } },
     ]),
   ]);
-  const result = new Map<string, { questions: number; totalMarks: number; scripts: number; approved: number; graded: number; needsCheck: number }>();
-  for (const id of examIds) result.set(String(id), { questions: 0, totalMarks: 0, scripts: 0, approved: 0, graded: 0, needsCheck: 0 });
+  type Progress = {
+    questions: number;
+    totalMarks: number;
+    lockedRubrics: number;
+    students: number;
+    scripts: number;
+    approved: number;
+    graded: number;
+    needsCheck: number;
+    needsIdentity: number;
+  };
+  const result = new Map<string, Progress>();
+  for (const id of examIds) {
+    result.set(String(id), {
+      questions: 0,
+      totalMarks: 0,
+      lockedRubrics: 0,
+      students: 0,
+      scripts: 0,
+      approved: 0,
+      graded: 0,
+      needsCheck: 0,
+      needsIdentity: 0,
+    });
+  }
+  const [locked, students] = await Promise.all([
+    RubricModel.aggregate<{ _id: Types.ObjectId; n: number }>([
+      { $match: { locked: true } },
+      { $group: { _id: "$questionId" } },
+      { $lookup: { from: "questions", localField: "_id", foreignField: "_id", as: "q" } },
+      { $unwind: "$q" },
+      { $match: { "q.examId": { $in: examIds } } },
+      { $group: { _id: "$q.examId", n: { $sum: 1 } } },
+    ]),
+    StudentModel.aggregate<{ _id: Types.ObjectId; n: number }>([
+      { $match: { examId: { $in: examIds } } },
+      { $group: { _id: "$examId", n: { $sum: 1 } } },
+    ]),
+  ]);
+  for (const r of locked) result.get(String(r._id))!.lockedRubrics = r.n;
+  for (const st of students) result.get(String(st._id))!.students = st.n;
   for (const q of questions) Object.assign(result.get(String(q._id))!, { questions: q.n, totalMarks: q.marks });
   for (const s of scripts) {
     const p = result.get(String(s._id.exam))!;
     p.scripts += s.n;
     if (s._id.status === "approved") p.approved += s.n;
     if (s._id.status === "graded") p.graded += s.n;
+    if (s._id.status === "needs_identity") p.needsIdentity += s.n;
   }
   for (const a of needsCheck) result.get(String(a._id))!.needsCheck = a.n;
   return result;

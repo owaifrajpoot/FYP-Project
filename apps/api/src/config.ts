@@ -21,7 +21,7 @@ const schema = z.object({
   WEB_ORIGIN: z.string().default("http://localhost:5173"),
   AI_SERVICE_URL: z.string().url().default("http://localhost:8000"),
   AI_SERVICE_TOKEN: z.string().default(""),
-  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(180_000),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(600_000),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(200),
   WORKER_ENABLED: bool.default(true),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(3),

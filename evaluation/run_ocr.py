@@ -44,11 +44,7 @@ def main() -> None:
     settings = get_settings()
     results = asyncio.run(ocr_eval.run(folder, settings, args.limit))
     summary = ocr_eval.summarise(results)
-    model = {
-        "gemini": settings.gemini_model,
-        "openai": settings.openai_model,
-        "anthropic": settings.anthropic_model,
-    }.get(settings.ai_provider, settings.ai_provider)
+    model = settings.model_for(settings.ai_provider)
     report = ocr_eval.to_markdown(summary, results, settings.ai_provider, model)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

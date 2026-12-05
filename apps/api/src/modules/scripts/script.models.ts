@@ -22,9 +22,16 @@ const batchSchema = new Schema(
     fileKey: { type: String, required: true },
     originalName: { type: String, required: true },
     size: { type: Number, required: true },
-    /** 0 = start a new script at every cover sheet (QR code); N = every N pages is one student. */
+    /**
+     * How the file is split by student: "cover" = read name and roll number from each paper's cover
+     * page (any university's answer sheets), "qr" = printed QR cover sheets, "pages" = every N pages.
+     */
+    splitMode: { type: String, enum: ["cover", "qr", "pages"], default: "qr" },
+    /** 0 = start a new script at every QR cover sheet; N = every N pages is one student ("pages" mode). */
     pagesPerScript: { type: Number, default: 0 },
-    status: { type: String, enum: ["queued", "processing", "done", "failed"], default: "queued" },
+    /** SHA-256 of the uploaded file, to notice when the same file is uploaded twice. */
+    fileHash: { type: String, default: null, index: true },
+    status: { type: String, enum: ["queued", "processing", "reading", "splitting", "done", "failed"], default: "queued" },
     pageCount: { type: Number, default: 0 },
     pagesDone: { type: Number, default: 0 },
     scriptCount: { type: Number, default: 0 },
@@ -59,7 +66,7 @@ const pageSchema = new Schema(
 export type PageDoc = HydratedDocument<InferSchemaType<typeof pageSchema>>;
 export const PageModel = model("Page", pageSchema);
 
-export const SCRIPT_STATUSES = ["processing", "needs_check", "grading", "graded", "approved"] as const;
+export const SCRIPT_STATUSES = ["needs_identity", "processing", "needs_check", "grading", "graded", "approved"] as const;
 
 /** One student's answer script: its pages and its answers. */
 const scriptSchema = new Schema(
@@ -71,6 +78,25 @@ const scriptSchema = new Schema(
     detectedRollNo: { type: String, default: null },
     pageIds: { type: [Schema.Types.ObjectId], default: [] },
     status: { type: String, enum: SCRIPT_STATUSES, default: "processing", index: true },
+    /** How the student was identified from the cover page ("cover" split mode only). */
+    identity: {
+      type: new Schema(
+        {
+          status: { type: String, enum: ["auto", "needs_confirmation", "confirmed"], required: true },
+          coverPageId: { type: Schema.Types.ObjectId, ref: "Page", default: null },
+          readRolls: { type: [String], default: [] },
+          readName: { type: String, default: null },
+          extraSheetsDeclared: { type: Number, default: null },
+          extraSheetsFound: { type: Number, default: 0 },
+          suggestions: { type: [Schema.Types.ObjectId], default: [] },
+          reasons: { type: [String], default: [] },
+          notes: { type: [String], default: [] },
+          confirmedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
     /** Problems with the script itself, e.g. an unmatched student or an unreadable page. */
     flags: { type: [{ code: String, message: String, _id: false }], default: [] },
     aiTotal: { type: Number, default: null },

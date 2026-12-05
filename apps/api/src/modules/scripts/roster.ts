@@ -1,3 +1,26 @@
+import ExcelJS from "exceljs";
+
+/**
+ * Read the first sheet of an Excel class list (.xlsx) and turn it into CSV text for parseRoster.
+ * Teachers can upload the sheet exactly as the department gives it to them.
+ */
+export async function xlsxToCsv(buffer: Buffer): Promise<string> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  const sheet = workbook.worksheets[0];
+  if (!sheet) return "";
+  const lines: string[] = [];
+  sheet.eachRow({ includeEmpty: false }, (row) => {
+    const cells: string[] = [];
+    for (let c = 1; c <= row.cellCount; c++) {
+      const text = row.getCell(c).text.trim();
+      cells.push(/[",;\t\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
+    }
+    if (cells.some(Boolean)) lines.push(cells.join(","));
+  });
+  return lines.join("\n");
+}
+
 /**
  * Parse a class list exported from Excel as CSV. Accepts a header row with columns such as
  * "Roll No", "Name", "Section" in any order, or plain "rollNo,name" rows without a header.

@@ -40,11 +40,7 @@ def main() -> None:
     dataset = grading_eval.load_dataset(Path(args.dataset))
     rows = asyncio.run(grading_eval.run(dataset, settings, include_naive=not args.no_naive))
     summary = grading_eval.summarise(rows)
-    model = {
-        "gemini": settings.gemini_model,
-        "openai": settings.openai_model,
-        "anthropic": settings.anthropic_model,
-    }.get(settings.ai_provider, settings.ai_provider)
+    model = settings.model_for(settings.ai_provider)
     report = grading_eval.to_markdown(summary, rows, settings.ai_provider, model)
 
     out = Path(args.out)
