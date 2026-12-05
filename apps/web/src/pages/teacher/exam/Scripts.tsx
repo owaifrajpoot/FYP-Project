@@ -8,7 +8,7 @@ import { useToast } from "../../../components/Toast";
 import { Confidence, Empty, ErrorNote, Loading, Pill, RedMark, Spinner } from "../../../components/ui";
 import { api, ApiError } from "../../../lib/api";
 import { bytes, SCRIPT_STATUS, when } from "../../../lib/format";
-import type { Batch, ScriptSummary, SplitMode, Student } from "../../../lib/types";
+import type { AiStatus, Batch, ScriptSummary, SplitMode, Student } from "../../../lib/types";
 import { useExam, useExamId } from "./useExam";
 
 const BUSY: Batch["status"][] = ["queued", "processing", "reading", "splitting"];
@@ -72,7 +72,7 @@ export function Scripts() {
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [splitMode, setSplitMode] = useState<SplitMode>("cover");
+  const [chosenSplit, setSplitMode] = useState<SplitMode | null>(null);
   const [pagesPerScript, setPagesPerScript] = useState("4");
   const [typing, setTyping] = useState(false);
   const [params] = useSearchParams();
@@ -94,6 +94,11 @@ export function Scripts() {
         : false,
   });
   const students = useQuery({ queryKey: ["students", examId], queryFn: () => api.get<{ students: Student[] }>(`/exams/${examId}/students`) });
+  const aiStatus = useQuery({ queryKey: ["ai-status"], queryFn: () => api.get<AiStatus>("/ai-status"), refetchInterval: 30_000 });
+  // Reading covers needs a real model; the offline stand-in can't read names.
+  const offlineAi = aiStatus.data?.provider === "fake";
+  const preferred = aiStatus.data?.defaultSplitMode ?? "cover";
+  const splitMode: SplitMode = chosenSplit ?? (offlineAi && preferred === "cover" ? "qr" : preferred);
 
   const upload = useMutation({
     mutationFn: ({ file, force = false }: { file: File; force?: boolean }) => {
@@ -199,13 +204,16 @@ export function Scripts() {
                 ).map(([value, label, hint]) => (
                   <label
                     key={value}
-                    className={`flex cursor-pointer gap-3 rounded-lg border px-3 py-2.5 ${splitMode === value ? "border-primary bg-primary-soft/50" : "border-line"}`}
+                    className={`flex gap-3 rounded-lg border px-3 py-2.5 ${
+                      value === "cover" && offlineAi ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                    } ${splitMode === value ? "border-primary bg-primary-soft/50" : "border-line"}`}
                   >
                     <input
                       type="radio"
                       name="splitMode"
                       value={value}
                       checked={splitMode === value}
+                      disabled={value === "cover" && offlineAi}
                       onChange={() => setSplitMode(value)}
                       className="mt-1 accent-primary"
                     />
@@ -214,7 +222,18 @@ export function Scripts() {
                         {label}
                         {value === "cover" && <span className="ml-1.5 text-xs font-medium text-primary">recommended</span>}
                       </span>
-                      <span className="block text-xs text-muted">{hint}</span>
+                      <span className="block text-xs text-muted">
+                        {value === "cover" && offlineAi ? (
+                          <>
+                            Needs a real AI model to read names.{" "}
+                            <Link to="/help#ai-setup" className="font-semibold underline">
+                              Set one up
+                            </Link>
+                          </>
+                        ) : (
+                          hint
+                        )}
+                      </span>
                     </span>
                   </label>
                 ))}

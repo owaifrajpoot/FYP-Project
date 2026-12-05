@@ -160,6 +160,7 @@ export interface AiStatus {
   model: string | null;
   paused: { until: string; daily: boolean } | null;
   today: { calls: number; cached: number; limitHits: number };
+  defaultSplitMode?: SplitMode;
 }
 
 export type PointStatus = "covered" | "partial" | "missing" | "contradicted";
