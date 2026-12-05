@@ -8,7 +8,7 @@ work and stores the results; this service never touches the database.
 | Rubric engine (Module 4): draft, validate, hash | `app/rubric/` | Iteration 1 |
 | Grading engine (Module 5): per-point verdicts, 3 passes, evidence, confidence | `app/grader/` | Iteration 1 |
 | Cross-checks (Module 6): evidence, numeric, injection; judge inside the grader | `app/checks/` | Iteration 1 (rest in Iteration 4) |
-| AI providers: fake, Gemini, OpenAI, Anthropic | `app/providers/` | Iteration 1 (local models in Iteration 4) |
+| AI providers: fake, Gemini, OpenRouter, OpenAI, Anthropic, Ollama | `app/providers/` | Iteration 1 (local models in Iteration 4) |
 | Versioned prompts | `app/prompts/` | Iteration 1 |
 | Image pipeline (Module 2) | `app/image/` | Iteration 2 |
 | Handwriting reader (Module 3) | `app/reader/` | Iteration 2 |
@@ -28,9 +28,16 @@ Open http://localhost:8000/docs for the interactive API documentation.
 
 By default `AI_PROVIDER=fake`: a word-overlap stand-in that needs no API key. It exists only so
 the app can be developed and demoed offline; it is **not** the real grader. Set `AI_PROVIDER`
-to `gemini`, `openai` or `anthropic` and the matching API key in `.env` to use a real model.
-Check the provider's current model names and set `GEMINI_MODEL` / `OPENAI_MODEL` /
-`ANTHROPIC_MODEL` accordingly.
+to `gemini`, `openrouter`, `openai`, `anthropic` or `ollama` and the matching API key in `.env` to
+use a real model. Check the provider's current model names and set `GEMINI_MODEL` /
+`OPENROUTER_MODEL` / `OPENAI_MODEL` / `ANTHROPIC_MODEL` accordingly, then test with
+`uv run python -m app.devtools.check_model --image`.
+
+Every cloud provider is wrapped in `MeteredProvider`: calls are paced (`AI_REQUESTS_PER_MINUTE`),
+short rate limits are retried, and a daily limit raises `QuotaExceeded`, which the API returns as
+HTTP 429 `{"code": "AI_QUOTA", "retry_after", "daily"}`. Node then postpones the job; a limit is
+never turned into an empty reading or a mark. Each response carries an `X-AI-Calls` header with
+the number of model calls it used.
 
 ## Endpoints
 

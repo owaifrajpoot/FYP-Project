@@ -108,3 +108,44 @@ async def test_fake_provider_explains_it_cannot_read(page_b64):
         request(page_b64)
     )
     assert result.needs_check and "No AI model is configured" in result.message
+
+
+class TestPageIdentity:
+    async def test_cover_page_details_are_read(self, page_b64):
+        cover = {
+            "page_kind": "cover",
+            "roll_number": "233101",
+            "student_name": "Ali Raza",
+            "extra_sheets": "2",
+            "answers": [{"question_number": 1, "text": Q1}],
+        }
+        reader = HandwritingReader(
+            ScriptedProvider({"read_page": [cover, cover]}), None, same_model_second=True
+        )
+        identity = (await reader.read_page(request(page_b64))).identity
+        assert identity.page_kind == "cover" and identity.roll_candidates == ["233101"]
+        assert identity.student_name == "Ali Raza" and identity.extra_sheets == 2 and not identity.uncertain
+
+    async def test_disagreeing_roll_numbers_are_kept_as_candidates(self, page_b64):
+        a = {"page_kind": "cover", "roll_number": "233105", "answers": []}
+        b = {"page_kind": "cover", "roll_number": "233106", "answers": []}
+        reader = HandwritingReader(ScriptedProvider({"read_page": [a, b]}), None, same_model_second=True)
+        result = await reader.read_page(request(page_b64))
+        assert result.roll_number is None
+        assert result.identity.roll_candidates == ["233105", "233106"] and result.identity.uncertain
+
+    async def test_null_like_values_are_ignored(self, page_b64):
+        page = {"page_kind": "continuation", "roll_number": "null", "student_name": "N/A", "answers": []}
+        reader = HandwritingReader(
+            ScriptedProvider({"read_page": [page, page]}), None, same_model_second=True
+        )
+        identity = (await reader.read_page(request(page_b64))).identity
+        assert identity.page_kind == "continuation" and identity.roll_candidates == []
+        assert identity.student_name is None and identity.extra_sheets is None
+
+    async def test_readers_disagree_on_whether_it_is_a_cover(self, page_b64):
+        a = {"page_kind": "cover", "roll_number": "233101", "answers": []}
+        b = {"page_kind": "continuation", "roll_number": None, "answers": []}
+        reader = HandwritingReader(ScriptedProvider({"read_page": [a, b]}), None, same_model_second=True)
+        identity = (await reader.read_page(request(page_b64))).identity
+        assert identity.page_kind == "cover" and identity.uncertain

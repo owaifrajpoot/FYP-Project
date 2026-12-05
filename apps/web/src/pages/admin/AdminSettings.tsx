@@ -69,18 +69,36 @@ export function AdminSettings() {
             <p className="mt-1 text-sm text-muted">Each pass judges every rubric point with the order shuffled; disagreement between passes lowers confidence.</p>
           </div>
           <div>
-            <label className="label" htmlFor="pps">
-              Default page split for uploads
+            <label className="label" htmlFor="split">
+              Default way to split uploads by student
             </label>
-            <select id="pps" className="field w-72" value={form.defaultPagesPerScript} onChange={(e) => set("defaultPagesPerScript", Number(e.target.value))}>
-              <option value={0}>By QR code on each cover sheet</option>
-              {[1, 2, 3, 4, 6, 8].map((n) => (
-                <option key={n} value={n}>
-                  Every {n} page{n > 1 ? "s" : ""}
-                </option>
-              ))}
+            <select
+              id="split"
+              className="field w-80"
+              value={form.defaultSplitMode ?? "cover"}
+              onChange={(e) => set("defaultSplitMode", e.target.value as SystemSettings["defaultSplitMode"])}
+            >
+              <option value="cover">Read the cover pages (recommended)</option>
+              <option value="qr">QR cover sheets</option>
+              <option value="pages">Every N pages</option>
             </select>
+            <p className="mt-1 text-sm text-muted">Teachers can still choose for each upload.</p>
           </div>
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4 accent-primary"
+              checked={form.aiCacheEnabled ?? true}
+              onChange={(e) => set("aiCacheEnabled", e.target.checked)}
+            />
+            <span>
+              <span className="font-medium text-text">Reuse saved AI answers</span>
+              <span className="block text-sm text-muted">
+                Reading the same page or marking the same answer again (same model, same rubric) reuses the saved result instead of
+                asking the AI again. Saves the free daily limit. "Mark again" on an answer always asks the AI afresh.
+              </span>
+            </span>
+          </label>
           <div>
             <label className="label" htmlFor="inst">
               Institution name
@@ -108,7 +126,10 @@ export function AdminSettings() {
               <dt className="text-muted">Model</dt>
               <dd className="font-mono">{ai.provider === "fake" ? "stand-in (no key)" : `${ai.provider}:${ai.model}`}</dd>
               <dt className="text-muted">Second reader</dt>
-              <dd className="font-mono">{ai.second_reader}</dd>
+              <dd className="font-mono">
+                {ai.second_reader}
+                {ai.second_reader_model ? ` (${ai.second_reader_model})` : ""}
+              </dd>
               <dt className="text-muted">Judge</dt>
               <dd className="font-mono">{ai.judge_provider}</dd>
               <dt className="text-muted">Embeddings</dt>

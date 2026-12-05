@@ -18,10 +18,15 @@ export type ExamStatus = "draft" | "rubric_locked" | "grading" | "review" | "fin
 export interface ExamProgress {
   questions: number;
   totalMarks: number;
+  /** Questions whose rubric is locked. */
+  lockedRubrics?: number;
+  students?: number;
   scripts: number;
   approved: number;
   graded: number;
   needsCheck: number;
+  /** Papers waiting for the teacher to confirm whose they are. */
+  needsIdentity?: number;
 }
 
 export interface Exam {
@@ -86,12 +91,15 @@ export interface Student {
   section: string | null;
 }
 
+export type SplitMode = "cover" | "qr" | "pages";
+
 export interface Batch {
   _id: string;
   originalName: string;
   size: number;
+  splitMode?: SplitMode;
   pagesPerScript: number;
-  status: "queued" | "processing" | "done" | "failed";
+  status: "queued" | "processing" | "reading" | "splitting" | "done" | "failed";
   pageCount: number;
   pagesDone: number;
   scriptCount: number;
@@ -100,7 +108,7 @@ export interface Batch {
   createdAt: string;
 }
 
-export type ScriptStatus = "processing" | "needs_check" | "grading" | "graded" | "approved";
+export type ScriptStatus = "needs_identity" | "processing" | "needs_check" | "grading" | "graded" | "approved";
 
 export interface ScriptFlag {
   code: string;
@@ -120,8 +128,39 @@ export interface ScriptSummary {
   confidence: number | null;
   needsReview: boolean;
   pageCount: number;
+  identity?: { status: "auto" | "needs_confirmation" | "confirmed"; readRolls: string[]; readName: string | null } | null;
   answers: { needsCheck: number; graded: number; total: number };
   createdAt: string;
+}
+
+/** A paper waiting on the "Who is this?" screen. */
+export interface IdentityPaper {
+  id: string;
+  pageIds: string[];
+  pageNumbers: number[];
+  coverPageId: string | null;
+  readRolls: string[];
+  readName: string | null;
+  extraSheetsDeclared: number | null;
+  extraSheetsFound: number;
+  reasons: string[];
+  notes: string[];
+  suggestions: Student[];
+}
+
+export interface IdentityOverview {
+  waiting: IdentityPaper[];
+  matched: number;
+  noPaper: Student[];
+}
+
+export interface AiStatus {
+  reachable: boolean;
+  provider: string | null;
+  model: string | null;
+  paused: { until: string; daily: boolean } | null;
+  today: { calls: number; cached: number; limitHits: number };
+  defaultSplitMode?: SplitMode;
 }
 
 export type PointStatus = "covered" | "partial" | "missing" | "contradicted";
@@ -157,6 +196,14 @@ export interface Grade {
   status: "ai_graded" | "approved" | "superseded";
   finalTotal: number | null;
   overrides: { pointId: string; aiMarks: number; teacherMarks: number; reason?: string; at: string }[];
+  /** Marking the same answer again moved the marks a lot; the teacher decides which stands. */
+  regradeCheck?: {
+    previousGradeId: string;
+    previousTotal: number;
+    newTotal: number;
+    points: { pointId: string; before: number; after: number }[];
+    resolution: "open" | "kept_new" | "restored_previous";
+  } | null;
   aiResult: {
     total: number;
     confidence: number;
@@ -279,7 +326,10 @@ export interface AiHealth {
   provider: string;
   model: string;
   judge_provider: string;
+  judge_model?: string | null;
   second_reader: string;
+  second_reader_model?: string | null;
+  requests_per_minute?: number;
   embedding_provider: string;
   grading_passes: number;
   review_threshold: number;
@@ -291,5 +341,7 @@ export interface SystemSettings {
   reviewThreshold: number;
   allowRegistration: boolean;
   defaultPagesPerScript: number;
+  defaultSplitMode?: SplitMode;
+  aiCacheEnabled?: boolean;
   institutionName: string;
 }

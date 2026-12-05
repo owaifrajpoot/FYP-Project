@@ -57,39 +57,60 @@ class GeminiProvider:
 
 
 class OpenAIProvider:
+    """OpenAI, or any service with the same API (OpenRouter) when `base_url` is given."""
+
     name = "openai"
 
-    def __init__(self, api_key: str, model: str, embed_model: str = "text-embedding-3-small") -> None:
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        embed_model: str = "text-embedding-3-small",
+        *,
+        base_url: str | None = None,
+        name: str = "openai",
+        key_name: str = "OPENAI_API_KEY",
+        headers: dict[str, str] | None = None,
+    ) -> None:
         if not api_key:
-            raise ProviderError("OPENAI_API_KEY is not set")
+            raise ProviderError(f"{key_name} is not set")
         try:
             from openai import AsyncOpenAI
         except ImportError as exc:  # pragma: no cover
             raise ProviderError("openai is not installed (uv sync --extra providers)") from exc
-        self._client = AsyncOpenAI(api_key=api_key)
+        # Retries are handled by MeteredProvider so every attempt is paced and counted.
+        self._client = AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0, default_headers=headers)
+        self.name = name
         self.model = model
         self.embed_model = embed_model
+        self._json_mode = True
 
     async def generate_json(self, request: LLMRequest) -> str:  # pragma: no cover - network
         content: list[dict] = [{"type": "text", "text": request.user}]
         for data, mime in request.images:
             url = f"data:{mime};base64,{base64.b64encode(data).decode()}"
             content.append({"type": "image_url", "image_url": {"url": url}})
+        messages = [{"role": "system", "content": request.system}, {"role": "user", "content": content}]
         try:
-            response = await self._client.chat.completions.create(
-                model=self.model,
-                temperature=request.temperature,
-                response_format={"type": "json_object"},
-                messages=[
-                    {"role": "system", "content": request.system},
-                    {"role": "user", "content": content},
-                ],
-            )
+            kwargs: dict = {"model": self.model, "temperature": request.temperature, "messages": messages}
+            if self._json_mode:
+                kwargs["response_format"] = {"type": "json_object"}
+            try:
+                response = await self._client.chat.completions.create(**kwargs)
+            except Exception as exc:
+                # Some models behind OpenRouter do not support JSON mode; the prompts ask for JSON anyway.
+                if not self._json_mode or "response_format" not in str(exc):
+                    raise
+                self._json_mode = False
+                kwargs.pop("response_format")
+                response = await self._client.chat.completions.create(**kwargs)
         except Exception as exc:
-            raise ProviderError(f"OpenAI call failed: {exc}") from exc
+            raise ProviderError(f"{self.name} call failed: {exc}") from exc
+        if not response.choices:
+            raise ProviderError(f"{self.name} returned no answer")
         text = response.choices[0].message.content
         if not text:
-            raise ProviderError("OpenAI returned an empty response")
+            raise ProviderError(f"{self.name} returned an empty response")
         return text
 
     async def embed(self, texts: list[str]) -> list[list[float]]:  # pragma: no cover - network
@@ -98,6 +119,23 @@ class OpenAIProvider:
         except Exception as exc:
             raise ProviderError(f"OpenAI embedding failed: {exc}") from exc
         return [d.embedding for d in result.data]
+
+
+class OpenRouterProvider(OpenAIProvider):
+    """OpenRouter: one key for many models (including free ones), OpenAI-compatible API."""
+
+    def __init__(self, api_key: str, model: str, name: str = "openrouter") -> None:
+        super().__init__(
+            api_key,
+            model,
+            base_url="https://openrouter.ai/api/v1",
+            name=name,
+            key_name="OPENROUTER_API_KEY",
+            headers={"X-Title": "Fairmark exam checking (FYP)"},
+        )
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:  # pragma: no cover
+        raise ProviderError("OpenRouter is not used for embeddings; set AI_EMBEDDING_PROVIDER to none")
 
 
 class AnthropicProvider:
@@ -110,7 +148,7 @@ class AnthropicProvider:
             from anthropic import AsyncAnthropic
         except ImportError as exc:  # pragma: no cover
             raise ProviderError("anthropic is not installed (uv sync --extra providers)") from exc
-        self._client = AsyncAnthropic(api_key=api_key)
+        self._client = AsyncAnthropic(api_key=api_key, max_retries=0)
         self.model = model
 
     async def generate_json(self, request: LLMRequest) -> str:  # pragma: no cover - network

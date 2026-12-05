@@ -5,6 +5,7 @@ import { AppShell } from "./components/AppShell";
 import { Loading } from "./components/ui";
 import { useCurrentUser } from "./lib/auth";
 import { AccountSettings } from "./pages/AccountSettings";
+import { HelpPage } from "./pages/Help";
 import { AdminAudit } from "./pages/admin/AdminAudit";
 import { AdminOverview } from "./pages/admin/AdminOverview";
 import { AdminSettings } from "./pages/admin/AdminSettings";
@@ -17,6 +18,7 @@ import { Exams } from "./pages/teacher/Exams";
 import { Activity } from "./pages/teacher/exam/Activity";
 import { Consistency } from "./pages/teacher/exam/Consistency";
 import { ExamIndexRedirect, ExamLayout } from "./pages/teacher/exam/ExamLayout";
+import { Identity } from "./pages/teacher/exam/Identity";
 import { Questions } from "./pages/teacher/exam/Questions";
 import { Results } from "./pages/teacher/exam/Results";
 import { Review } from "./pages/teacher/exam/Review";
@@ -63,6 +65,7 @@ export function App() {
         <Route path="questions/:questionId/rubric" element={<RubricEditor />} />
         <Route path="students" element={<Students />} />
         <Route path="scripts" element={<Scripts />} />
+        <Route path="identity" element={<Identity />} />
         <Route path="review" element={<Review />} />
         <Route path="consistency" element={<Consistency />} />
         <Route path="results" element={<Results />} />
@@ -76,6 +79,7 @@ export function App() {
       <Route path="/admin/settings" element={<RequireAuth admin><AdminSettings /></RequireAuth>} />
       <Route path="/admin/audit" element={<RequireAuth admin><AdminAudit /></RequireAuth>} />
       <Route path="/settings" element={<RequireAuth><AccountSettings /></RequireAuth>} />
+      <Route path="/help" element={<RequireAuth><HelpPage /></RequireAuth>} />
       <Route path="*" element={<RequireAuth><NotFound /></RequireAuth>} />
     </Routes>
   );

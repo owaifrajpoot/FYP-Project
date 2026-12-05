@@ -14,9 +14,9 @@ from pydantic import BaseModel, Field, ValidationError
 
 from ..image.codec import b64_to_bytes, decode_image, encode_jpeg
 from ..prompts import load_prompt
-from ..providers import LLMProvider, LLMRequest, ProviderError, parse_json_object
+from ..providers import LLMProvider, LLMRequest, ProviderError, QuotaExceeded, parse_json_object
 from .merge import merge_answer
-from .schemas import PageAnswer, RawRead, ReadPageRequest, ReadPageResponse
+from .schemas import PageAnswer, PageIdentity, RawRead, ReadPageRequest, ReadPageResponse
 
 SECOND_READ_NOTE = (
     "This is an independent second reading used to check the first. Read slowly, line by line, "
@@ -31,8 +31,55 @@ class _ModelAnswer(BaseModel):
 
 
 class _ModelPage(BaseModel):
+    page_kind: str | None = None
     roll_number: str | None = None
+    student_name: str | None = None
+    extra_sheets: int | str | None = None
     answers: list[_ModelAnswer] = Field(default_factory=list)
+
+
+_KINDS = {"cover", "extra_sheet", "continuation", "blank"}
+
+
+def _clean_field(value: object) -> str | None:
+    text = str(value).strip() if value is not None else ""
+    return None if text.lower() in ("", "null", "none", "n/a", "-", "unknown") else text
+
+
+def _sheet_count(value: object) -> int | None:
+    text = _clean_field(value)
+    if text is None:
+        return None
+    digits = "".join(ch for ch in text if ch.isdigit())
+    return int(digits) if digits and len(digits) <= 2 else None
+
+
+def page_identity(first: _ModelPage, second: _ModelPage | None) -> PageIdentity:
+    """Combine what the two readers saw about whose page this is."""
+    kind_a = (first.page_kind or "").strip().lower()
+    kind = kind_a if kind_a in _KINDS else "unknown"
+    rolls: list[str] = []
+    for page in (first, second):
+        roll = _clean_field(page.roll_number) if page else None
+        if roll and roll.replace(" ", "") not in [r.replace(" ", "") for r in rolls]:
+            rolls.append(roll)
+    uncertain = len(rolls) > 1
+    if second is not None:
+        kind_b = (second.page_kind or "").strip().lower()
+        if kind_b in _KINDS and kind in _KINDS and (kind_b == "cover") != (kind == "cover"):
+            uncertain = True
+        if kind == "unknown" and kind_b in _KINDS:
+            kind = kind_b
+    return PageIdentity(
+        page_kind=kind,  # type: ignore[arg-type]
+        roll_candidates=rolls,
+        student_name=_clean_field(first.student_name)
+        or (_clean_field(second.student_name) if second else None),
+        extra_sheets=_sheet_count(first.extra_sheets)
+        if _sheet_count(first.extra_sheets) is not None
+        else (_sheet_count(second.extra_sheets) if second else None),
+        uncertain=uncertain,
+    )
 
 
 class HandwritingReader:
@@ -63,6 +110,8 @@ class HandwritingReader:
             try:
                 raw = await provider.generate_json(request)
                 page = _ModelPage.model_validate(parse_json_object(raw))
+            except QuotaExceeded:
+                raise  # postpone: a limit is not an unreadable page
             except (ProviderError, ValueError, ValidationError) as exc:
                 error = str(exc)
                 continue
@@ -128,6 +177,7 @@ class HandwritingReader:
         return ReadPageResponse(
             page_id=req.page_id,
             roll_number=roll,
+            identity=page_identity(first, second),
             answers=answers,
             needs_check=any(a.needs_check for a in answers) or not answers or second is None,
             reads=reads,

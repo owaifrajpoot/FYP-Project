@@ -5,6 +5,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
 
+import { AiCacheModel, currentPause, usageToday } from "../../lib/aiState.js";
 import { HttpError, idParam, notFound, parseBody } from "../../lib/http.js";
 import { JobModel } from "../../lib/jobs.js";
 import { currentUser } from "../../middleware/auth.js";
@@ -33,6 +34,7 @@ adminRouter.get("/overview", async (_req, res) => {
     JobModel.find({ status: "failed" }).sort({ updatedAt: -1 }).limit(10),
     aiClient.health(),
   ]);
+  const [usage, pause, cachedAnswers] = await Promise.all([usageToday(), currentPause(), AiCacheModel.estimatedDocumentCount()]);
   res.json({
     counts: { users, teachers, exams, scripts, approved, grades, gradesChangedByTeachers: overrides },
     jobs: Object.fromEntries(jobs.map((j) => [j._id, j.n])),
@@ -44,6 +46,7 @@ adminRouter.get("/overview", async (_req, res) => {
       at: (j as unknown as { updatedAt: Date }).updatedAt,
     })),
     ai,
+    aiUsage: { today: usage, paused: pause ? { until: pause.pausedUntil, daily: pause.daily, message: pause.message } : null, cachedAnswers },
     database: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
   });
 });
@@ -140,6 +143,8 @@ const settingsSchema = z.object({
   reviewThreshold: z.number().min(0.3).max(0.99).optional(),
   allowRegistration: z.boolean().optional(),
   defaultPagesPerScript: z.number().int().min(0).max(50).optional(),
+  defaultSplitMode: z.enum(["cover", "qr", "pages"]).optional(),
+  aiCacheEnabled: z.boolean().optional(),
   institutionName: z.string().trim().min(1).max(200).optional(),
 });
 

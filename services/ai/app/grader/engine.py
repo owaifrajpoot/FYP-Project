@@ -29,7 +29,14 @@ from ..checks import check_numeric, detect_injection, fence_student_text, verify
 from ..checks.similarity import cosine
 from ..config import Settings
 from ..prompts import load_prompt
-from ..providers import EmbeddingProvider, LLMProvider, LLMRequest, ProviderError, parse_json_object
+from ..providers import (
+    EmbeddingProvider,
+    LLMProvider,
+    LLMRequest,
+    ProviderError,
+    QuotaExceeded,
+    parse_json_object,
+)
 from ..rubric.schemas import PointType, Rubric, RubricPoint
 from ..rubric.validation import rubric_hash
 from .schemas import (
@@ -265,6 +272,8 @@ class GradingEngine:
             try:
                 raw = await self.provider.generate_json(request)
                 result = parse_pass(raw, req.rubric)
+            except QuotaExceeded:
+                raise  # postpone the whole answer; never mark with missing passes
             except (ProviderError, ValueError) as exc:
                 error, result = str(exc), None
                 continue
@@ -442,6 +451,8 @@ class GradingEngine:
             texts += [" ".join([point.description, *point.acceptable_variants]), pr.evidence or ""]
         try:
             vectors = await self.embedder.embed(texts)
+        except QuotaExceeded:
+            raise
         except ProviderError:
             return
         for i, pr in enumerate(targets):
@@ -500,6 +511,8 @@ class GradingEngine:
         )
         try:
             return JudgeVerdict.model_validate(parse_json_object(await self.judge.generate_json(request)))
+        except QuotaExceeded:
+            raise
         except (ProviderError, ValueError, ValidationError):
             return None
 

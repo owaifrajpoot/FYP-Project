@@ -42,3 +42,19 @@ describe("aiClient", () => {
     expect(error).toMatchObject({ status: 503 });
   });
 });
+
+describe("aiClient limits", () => {
+  it("turns a provider limit into a pause with a resume time, not a failure", async () => {
+    mockFetch(async () =>
+      Response.json({ detail: "daily limit", code: "AI_QUOTA", retry_after: 600, daily: true }, { status: 429 }),
+    );
+    const { AiQuotaError } = await import("../../src/services/aiClient.js");
+    const error = await aiClient.validateRubric(rubric).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AiQuotaError);
+    const quota = error as InstanceType<typeof AiQuotaError>;
+    expect(quota.status).toBe(429);
+    expect(quota.daily).toBe(true);
+    expect(quota.resumeAt.getTime()).toBeGreaterThan(Date.now() + 500_000);
+    expect(quota.message).toMatch(/daily limit/);
+  });
+});

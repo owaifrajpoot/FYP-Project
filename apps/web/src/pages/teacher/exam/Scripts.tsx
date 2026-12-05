@@ -1,18 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, FileText, Keyboard, ScanLine, UploadCloud } from "lucide-react";
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { Dialog } from "../../../components/Dialog";
 import { useToast } from "../../../components/Toast";
 import { Confidence, Empty, ErrorNote, Loading, Pill, RedMark, Spinner } from "../../../components/ui";
-import { api } from "../../../lib/api";
+import { api, ApiError } from "../../../lib/api";
 import { bytes, SCRIPT_STATUS, when } from "../../../lib/format";
-import type { Batch, ScriptSummary, Student } from "../../../lib/types";
+import type { AiStatus, Batch, ScriptSummary, SplitMode, Student } from "../../../lib/types";
 import { useExam, useExamId } from "./useExam";
 
+const BUSY: Batch["status"][] = ["queued", "processing", "reading", "splitting"];
+
+function splitLabel(batch: Batch) {
+  const mode = batch.splitMode ?? (batch.pagesPerScript ? "pages" : "qr");
+  if (mode === "cover") return "split by reading the cover pages";
+  if (mode === "pages") return `${batch.pagesPerScript} pages per student`;
+  return "split by QR cover sheets";
+}
+
+function busyText(batch: Batch) {
+  const of = batch.pageCount ? ` of ${batch.pageCount}` : "";
+  if (batch.status === "queued") return "Waiting to start…";
+  if (batch.status === "processing") return `Cleaning page ${Math.min(batch.pagesDone + 1, batch.pageCount || Infinity)}${of}`;
+  if (batch.status === "reading") return `Reading page ${Math.min(batch.pagesDone + 1, batch.pageCount || Infinity)}${of}`;
+  return "Matching papers to students…";
+}
+
 function BatchRow({ batch }: { batch: Batch }) {
-  const busy = batch.status === "queued" || batch.status === "processing";
+  const busy = BUSY.includes(batch.status);
   const pct = batch.pageCount ? Math.round((batch.pagesDone / batch.pageCount) * 100) : 0;
   return (
     <li className="flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3.5">
@@ -21,14 +38,14 @@ function BatchRow({ batch }: { batch: Batch }) {
         <p className="truncate font-medium">{batch.originalName}</p>
         <p className="text-xs text-faint">
           {bytes(batch.size)} · uploaded {when(batch.createdAt)} ·{" "}
-          {batch.pagesPerScript ? `${batch.pagesPerScript} pages per student` : "split by cover sheet"}
+          {splitLabel(batch)}
         </p>
       </div>
       {busy ? (
         <div className="w-56">
           <div className="flex items-center justify-between text-xs text-muted">
             <span className="flex items-center gap-1.5">
-              <Spinner className="h-3 w-3" /> {batch.status === "queued" ? "Waiting…" : `Cleaning page ${batch.pagesDone + 1}${batch.pageCount ? ` of ${batch.pageCount}` : ""}`}
+              <Spinner className="h-3 w-3" /> {busyText(batch)}
             </span>
             <span>{pct}%</span>
           </div>
@@ -40,7 +57,7 @@ function BatchRow({ batch }: { batch: Batch }) {
         <span className="text-sm text-mark">Failed: {batch.error}</span>
       ) : (
         <span className="text-sm text-muted">
-          {batch.pageCount} pages → <strong className="text-text">{batch.scriptCount} scripts</strong>
+          {batch.pageCount} pages → <strong className="text-text">{batch.scriptCount} papers</strong>
           {batch.unusablePages > 0 && <span className="text-mark"> · {batch.unusablePages} unreadable</span>}
         </span>
       )}
@@ -55,36 +72,52 @@ export function Scripts() {
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [pagesPerScript, setPagesPerScript] = useState("0");
+  const [chosenSplit, setSplitMode] = useState<SplitMode | null>(null);
+  const [pagesPerScript, setPagesPerScript] = useState("4");
   const [typing, setTyping] = useState(false);
-  const [filter, setFilter] = useState<"all" | "attention">("all");
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState<"all" | "attention">(params.get("filter") === "attention" ? "attention" : "all");
+  const [duplicate, setDuplicate] = useState<{ file: File; message: string } | null>(null);
 
   const batches = useQuery({
     queryKey: ["batches", examId],
     queryFn: () => api.get<{ batches: Batch[] }>(`/exams/${examId}/batches`),
-    refetchInterval: (q) => (q.state.data?.batches.some((b) => b.status === "queued" || b.status === "processing") ? 1500 : false),
+    refetchInterval: (q) => (q.state.data?.batches.some((b) => BUSY.includes(b.status)) ? 1500 : false),
   });
   const scripts = useQuery({
     queryKey: ["scripts", examId],
     queryFn: () => api.get<{ scripts: ScriptSummary[] }>(`/exams/${examId}/scripts`),
     refetchInterval: (q) =>
       batches.data?.batches.some((b) => b.status !== "done" && b.status !== "failed") ||
-      q.state.data?.scripts.some((s) => s.status === "processing" || s.status === "grading")
+      q.state.data?.scripts.some((s) => s.status === "processing" || s.status === "grading" || (s.status === "needs_check" && s.answers.total === 0))
         ? 2000
         : false,
   });
   const students = useQuery({ queryKey: ["students", examId], queryFn: () => api.get<{ students: Student[] }>(`/exams/${examId}/students`) });
+  const aiStatus = useQuery({ queryKey: ["ai-status"], queryFn: () => api.get<AiStatus>("/ai-status"), refetchInterval: 30_000 });
+  // Reading covers needs a real model; the offline stand-in can't read names.
+  const offlineAi = aiStatus.data?.provider === "fake";
+  const preferred = aiStatus.data?.defaultSplitMode ?? "cover";
+  const splitMode: SplitMode = chosenSplit ?? (offlineAi && preferred === "cover" ? "qr" : preferred);
 
   const upload = useMutation({
-    mutationFn: (file: File) => {
+    mutationFn: ({ file, force = false }: { file: File; force?: boolean }) => {
       const form = new FormData();
-      form.append("pagesPerScript", pagesPerScript);
+      form.append("splitMode", splitMode);
+      if (splitMode === "pages") form.append("pagesPerScript", pagesPerScript);
+      if (force) form.append("force", "true");
       form.append("file", file);
       return api.upload(`/exams/${examId}/batches`, form);
     },
     onSuccess: () => {
+      setDuplicate(null);
       void client.invalidateQueries({ queryKey: ["batches", examId] });
-      toast("Uploaded. Pages are being cleaned and split per student.");
+      void client.invalidateQueries({ queryKey: ["exam", examId] });
+      toast("Uploaded. Pages are being cleaned, read and split per student. You can leave this page.");
+    },
+    onError: (error, { file }) => {
+      const details = error instanceof ApiError ? (error.details as { code?: string } | undefined) : undefined;
+      if (details?.code === "DUPLICATE_UPLOAD") setDuplicate({ file, message: error.message });
     },
   });
   const typed = useMutation({
@@ -100,7 +133,7 @@ export function Scripts() {
     e.preventDefault();
     setDragging(false);
     const file = e.dataTransfer.files[0];
-    if (file) upload.mutate(file);
+    if (file) upload.mutate({ file });
   };
   const onTyped = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -152,27 +185,85 @@ export function Scripts() {
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) upload.mutate(file);
+                if (file) upload.mutate({ file });
                 e.target.value = "";
               }}
             />
-            <ErrorNote error={upload.error} className="mt-4" />
+            {!duplicate && <ErrorNote error={upload.error} className="mt-4" />}
           </div>
           <div className="panel space-y-4 p-5">
-            <div>
-              <label className="label" htmlFor="pps">
-                How should pages be split per student?
-              </label>
-              <select id="pps" className="field" value={pagesPerScript} onChange={(e) => setPagesPerScript(e.target.value)}>
-                <option value="0">By the QR code on each cover sheet</option>
-                {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
-                  <option key={n} value={n}>
-                    Every {n} page{n > 1 ? "s" : ""} is one student
-                  </option>
+            <fieldset>
+              <legend className="label">How should the file be split by student?</legend>
+              <div className="space-y-2">
+                {(
+                  [
+                    ["cover", "Read the cover pages", "Names and roll numbers are read from each paper and matched to the class list. Works with any answer book."],
+                    ["qr", "QR cover sheets", "Only if you printed Fairmark's QR answer sheets."],
+                    ["pages", "Every N pages", "Only if every paper has exactly the same number of pages."],
+                  ] as [SplitMode, string, string][]
+                ).map(([value, label, hint]) => (
+                  <label
+                    key={value}
+                    className={`flex gap-3 rounded-lg border px-3 py-2.5 ${
+                      value === "cover" && offlineAi ? "cursor-not-allowed opacity-60" : "cursor-pointer"
+                    } ${splitMode === value ? "border-primary bg-primary-soft/50" : "border-line"}`}
+                  >
+                    <input
+                      type="radio"
+                      name="splitMode"
+                      value={value}
+                      checked={splitMode === value}
+                      disabled={value === "cover" && offlineAi}
+                      onChange={() => setSplitMode(value)}
+                      className="mt-1 accent-primary"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-text">
+                        {label}
+                        {value === "cover" && <span className="ml-1.5 text-xs font-medium text-primary">recommended</span>}
+                      </span>
+                      <span className="block text-xs text-muted">
+                        {value === "cover" && offlineAi ? (
+                          <>
+                            Needs a real AI model to read names.{" "}
+                            <Link to="/help#ai-setup" className="font-semibold underline">
+                              Set one up
+                            </Link>
+                          </>
+                        ) : (
+                          hint
+                        )}
+                      </span>
+                    </span>
+                  </label>
                 ))}
-              </select>
-              <p className="mt-1.5 text-xs text-faint">Cover sheets come from “Answer sheets”. Without them, scripts must have the same number of pages.</p>
-            </div>
+              </div>
+              {splitMode === "pages" && (
+                <div className="mt-2 flex items-center gap-2 text-sm">
+                  <label htmlFor="pps">Pages per student</label>
+                  <input
+                    id="pps"
+                    type="number"
+                    min={1}
+                    max={50}
+                    className="field w-20 py-1"
+                    value={pagesPerScript}
+                    onChange={(e) => setPagesPerScript(e.target.value)}
+                  />
+                </div>
+              )}
+              {splitMode === "cover" && !students.data?.students.length && (
+                <p className="mt-2 flex gap-2 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">
+                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+                  <span>
+                    Add the class list first.{" "}
+                    <Link to="../students" className="font-semibold underline">
+                      Students tab
+                    </Link>
+                  </span>
+                </p>
+              )}
+            </fieldset>
             {unlocked > 0 && (
               <p className="flex gap-2 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">
                 <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
@@ -237,8 +328,17 @@ export function Scripts() {
                   return (
                     <tr key={s.id} className="group hover:bg-paper/50">
                       <td className="px-5 py-3">
-                        <Link to={`/exams/${examId}/scripts/${s.id}`} className="font-semibold text-ink group-hover:text-primary">
-                          {s.student ? s.student.name : s.detectedRollNo ? `Roll ${s.detectedRollNo}` : "Unidentified script"}
+                        <Link
+                          to={s.status === "needs_identity" ? `/exams/${examId}/identity` : `/exams/${examId}/scripts/${s.id}`}
+                          className="font-semibold text-ink group-hover:text-primary"
+                        >
+                          {s.student
+                            ? s.student.name
+                            : s.identity?.readName
+                              ? `${s.identity.readName}?`
+                              : s.detectedRollNo
+                                ? `Roll ${s.detectedRollNo}?`
+                                : "Unidentified paper"}
                         </Link>
                         <p className="text-xs text-faint">
                           {s.student?.rollNo ?? "no student"} · {s.source === "typed" ? "typed" : `${s.pageCount} page${s.pageCount === 1 ? "" : "s"}`}
@@ -264,6 +364,22 @@ export function Scripts() {
           </div>
         )}
       </section>
+
+      <Dialog open={Boolean(duplicate)} onClose={() => setDuplicate(null)} title="Already uploaded">
+        <p className="text-muted">{duplicate?.message}</p>
+        <p className="mt-3 text-muted">
+          Uploading it again reads and marks the same papers a second time, which uses AI requests and can give different marks. Usually you
+          don't need to.
+        </p>
+        <div className="mt-6 flex justify-end gap-2">
+          <button className="btn-quiet" onClick={() => setDuplicate(null)}>
+            Keep the existing papers
+          </button>
+          <button className="btn-ghost" disabled={upload.isPending} onClick={() => duplicate && upload.mutate({ file: duplicate.file, force: true })}>
+            Upload again anyway
+          </button>
+        </div>
+      </Dialog>
 
       <Dialog open={typing} onClose={() => setTyping(false)} title="Type a student's answers" wide>
         <form onSubmit={onTyped} className="space-y-4">

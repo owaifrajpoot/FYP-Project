@@ -273,6 +273,7 @@ function examView(e: any) {
     ...e,
     progress: {
       questions: qs.length, totalMarks: qs.reduce((a, q) => a + q.maxMarks, 0), scripts: ss.length,
+      lockedRubrics: qs.filter((q) => lockedRubric(q._id)).length, students: (students[e._id] ?? []).length, needsIdentity: 0,
       approved: ss.filter((s) => s.status === "approved").length, graded: ss.filter((s) => s.status === "graded" || s.status === "approved").length,
       needsCheck: ss.filter((s) => s.status === "needs_check").length,
     },
@@ -343,6 +344,8 @@ type Handler = (m: [string, string, string], body: any) => any;
 const routes: [string, RegExp, Handler][] = [];
 const on = (method: string, pattern: string, h: Handler) => routes.push([method, new RegExp(`^${pattern.replace(/:(\w+)/g, "([^/?]+)")}(?:\\?.*)?$`), h]);
 
+on("GET", "/ai-status", () => ({ reachable: true, provider: "demo", model: "simulated", paused: null, today: { calls: 0, cached: 0, limitHits: 0 } }));
+on("GET", "/exams/:id/identity", ([, id]) => ({ waiting: [], matched: scripts.filter((s) => s.examId === id).length, noPaper: [] }));
 on("GET", "/auth/options", () => ({ allowRegistration: settings.allowRegistration, firstUser: false, institutionName: settings.institutionName }));
 on("GET", "/auth/me", () => ({ user: requireUser() }));
 on("POST", "/auth/login", (_, b) => {

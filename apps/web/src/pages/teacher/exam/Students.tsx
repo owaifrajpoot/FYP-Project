@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileUp, Printer, Trash2, Users } from "lucide-react";
+import { FileSpreadsheet, FileUp, Trash2, Users } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
 
 import { Dialog } from "../../../components/Dialog";
 import { useToast } from "../../../components/Toast";
@@ -34,14 +33,24 @@ export function Students() {
       toast("Student added");
     },
   });
+  type ImportResult = { added: number; updated: number; errors: string[] };
+  const imported = (r: ImportResult) => {
+    refresh();
+    setImportErrors(r.errors);
+    if (!r.errors.length) setImporting(false);
+    toast(`${r.added} added, ${r.updated} updated${r.errors.length ? `, ${r.errors.length} rows skipped` : ""}`);
+  };
+  const importFile = useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api.upload<ImportResult>(`/exams/${examId}/students/import-file`, form);
+    },
+    onSuccess: imported,
+  });
   const importCsv = useMutation({
     mutationFn: () => api.post<{ added: number; updated: number; errors: string[] }>(`/exams/${examId}/students/import`, { csv }),
-    onSuccess: (r) => {
-      refresh();
-      setImportErrors(r.errors);
-      if (!r.errors.length) setImporting(false);
-      toast(`${r.added} added, ${r.updated} updated${r.errors.length ? `, ${r.errors.length} lines skipped` : ""}`);
-    },
+    onSuccess: imported,
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/exams/${examId}/students/${id}`),
@@ -61,22 +70,21 @@ export function Students() {
       <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-muted">
-            {list.length ? `${list.length} students. Scripts are matched to them by the roll number on the cover sheet.` : "The class list lets the system match each script to a student."}
+            {list.length
+              ? `${list.length} students. Each paper is matched to them by the roll number and name written on it.`
+              : "The class list lets Fairmark match each paper to a student."}
           </p>
           <div className="flex gap-2">
-            <button className="btn-quiet" onClick={() => setImporting(true)}>
-              <FileUp className="h-4 w-4" aria-hidden /> Import CSV
+            <button className="btn-primary" onClick={() => setImporting(true)}>
+              <FileSpreadsheet className="h-4 w-4" aria-hidden /> Upload class list
             </button>
-            <Link to={`/exams/${examId}/answer-sheets`} className="btn-quiet">
-              <Printer className="h-4 w-4" aria-hidden /> Print sheets
-            </Link>
           </div>
         </div>
         <ErrorNote error={students.error} />
         {students.isLoading && <Loading />}
         {students.isSuccess && list.length === 0 && (
-          <Empty icon={<Users className="h-8 w-8" />} title="No students yet" action={<button className="btn-primary" onClick={() => setImporting(true)}>Import a class list</button>}>
-            Import the class list exported from Excel as CSV, or add students one by one.
+          <Empty icon={<Users className="h-8 w-8" />} title="No students yet" action={<button className="btn-primary" onClick={() => setImporting(true)}>Upload class list</button>}>
+            Upload the class list from Excel (.xlsx) or CSV, or add students one by one.
           </Empty>
         )}
         {list.length > 0 && (
@@ -129,27 +137,30 @@ export function Students() {
         </form>
       </aside>
 
-      <Dialog open={importing} onClose={() => setImporting(false)} title="Import a class list" wide>
+      <Dialog open={importing} onClose={() => setImporting(false)} title="Upload a class list" wide>
         <p className="text-sm text-muted">
-          Export the class list from Excel as CSV. It needs a roll number column and a name column; a section column is optional.
-          Existing students are updated, not duplicated.
+          Use the Excel file from your department as it is. It needs a roll number column and a name column (any order, any heading
+          like "Roll No", "Registration No", "Student Name"); a section column is optional. Existing students are updated, not
+          duplicated.
         </p>
-        <div className="mt-4 flex items-center gap-3">
-          <button className="btn-quiet" onClick={() => fileInput.current?.click()}>
-            <FileUp className="h-4 w-4" aria-hidden /> Choose CSV file
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button className="btn-primary" onClick={() => fileInput.current?.click()} disabled={importFile.isPending}>
+            <FileUp className="h-4 w-4" aria-hidden /> {importFile.isPending ? "Reading…" : "Choose Excel or CSV file"}
           </button>
-          <span className="text-sm text-faint">or paste it below</span>
+          <span className="text-sm text-faint">or paste the rows below</span>
           <input
             ref={fileInput}
             type="file"
-            accept=".csv,text/csv,text/plain"
+            accept=".xlsx,.csv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="hidden"
-            onChange={async (e) => {
+            onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) setCsv(await file.text());
+              if (file) importFile.mutate(file);
+              e.target.value = "";
             }}
           />
         </div>
+        <ErrorNote error={importFile.error} className="mt-3" />
         <textarea
           className="field mt-3 font-mono text-[13px]"
           rows={8}
