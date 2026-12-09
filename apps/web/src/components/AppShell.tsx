@@ -1,5 +1,6 @@
 import {
   Activity,
+  BookOpen,
   BookOpenCheck,
   Gauge,
   LayoutDashboard,
@@ -15,6 +16,8 @@ import { useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router";
 
 import { useSignOut } from "../lib/auth";
+import { AiStatusBanner, HelpButton } from "./Help";
+import { WelcomeTour } from "./WelcomeTour";
 import { APP_NAME } from "../lib/format";
 import type { User } from "../lib/types";
 
@@ -83,6 +86,9 @@ function Sidebar({ user, onNavigate }: { user: User; onNavigate?: () => void }) 
         </nav>
       )}
       <div className="mt-auto flex flex-col gap-0.5 border-t border-white/10 pt-4">
+        <NavItem to="/help" icon={<BookOpen />} onClick={onNavigate}>
+          Help and guide
+        </NavItem>
         <NavItem to="/settings" icon={<Settings2 />} onClick={onNavigate}>
           Account settings
         </NavItem>
@@ -140,9 +146,16 @@ export function AppShell({ user, children }: { user: User; children: ReactNode }
           </div>
         </div>
       )}
-      <main className="min-w-0 px-5 py-8 sm:px-8 lg:px-10">
-        <div className="mx-auto max-w-[1240px]">{children}</div>
+      <main className="min-w-0 px-5 py-6 sm:px-8 lg:px-10">
+        <div className="mx-auto max-w-[1240px]">
+          <div className="mb-4 flex justify-end">
+            <HelpButton />
+          </div>
+          <AiStatusBanner />
+          {children}
+        </div>
       </main>
+      <WelcomeTour userId={user.id} name={user.name} />
     </div>
   );
 }

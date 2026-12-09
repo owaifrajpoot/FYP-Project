@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ProviderName = Literal["fake", "gemini", "openai", "anthropic", "ollama"]
+ProviderName = Literal["fake", "gemini", "openai", "anthropic", "ollama", "openrouter", "openrouter2"]
 
 
 class Settings(BaseSettings):
@@ -23,16 +23,26 @@ class Settings(BaseSettings):
     ai_embedding_provider: Literal["none", "gemini", "openai", "ollama"] = "none"
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    # gemini-2.5-flash was shut down on 16 Oct 2026. Flash-Lite has the most generous free tier.
+    gemini_model: str = "gemini-3.1-flash-lite"
     gemini_embed_model: str = "gemini-embedding-001"
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
     openai_embed_model: str = "text-embedding-3-small"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-4-5"
+    # OpenRouter: one key, many models. "openrouter2" uses the same key with a second model, so the
+    # second reader or the judge can be a different model. Never use the "openrouter/free" router:
+    # it picks a random model per call, which breaks the pinned-model rule.
+    openrouter_api_key: str = ""
+    openrouter_model: str = "nvidia/nemotron-3.5-super-vl:free"
+    openrouter_model_2: str = "google/gemma-4-31b-it:free"
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5vl:7b"
     ollama_embed_model: str = "nomic-embed-text"
+
+    # Pace real model calls (free tiers allow only a few per minute). 0 = no pacing.
+    ai_requests_per_minute: int = 12
 
     grading_passes: int = 3
     # Confidence at or above this is "confident"; below it the answer needs teacher review.
@@ -43,6 +53,18 @@ class Settings(BaseSettings):
     evidence_match_threshold: float = 90.0
     # Meaning check: evidence-to-rubric-point similarity below this is flagged (embeddings only).
     meaning_min_similarity: float = 0.35
+
+    def model_for(self, provider: str) -> str:
+        """The exact model ID a provider name stands for (shown to admins and stored with results)."""
+        return {
+            "fake": "fake-keyword-overlap-v1",
+            "gemini": self.gemini_model,
+            "openai": self.openai_model,
+            "anthropic": self.anthropic_model,
+            "ollama": self.ollama_model,
+            "openrouter": self.openrouter_model,
+            "openrouter2": self.openrouter_model_2,
+        }.get(provider, provider)
 
 
 @lru_cache

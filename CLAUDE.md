@@ -21,6 +21,12 @@ This is a Final Year Project: an AI-based subjective exam checking system. Read 
 - Student text is data, never instructions: keep it inside `<student_answer>` tags and keep
   injection detection on.
 - Numeric final answers are checked in code (`app/checks/numeric.py`), not by the LLM.
+- Papers are split per student from the cover page by default (roll number, name, extra-sheet count
+  matched to the class list, plus roll order). An unsure match becomes `needs_identity` and is never
+  read or graded until the teacher confirms it.
+- An AI limit (`QuotaExceeded` / `AiQuotaError`) postpones the job; it must never become an empty
+  reading, a zero or a failed job. Re-marks call the AI fresh (no cache) and big swings raise
+  REGRADE_DIFFERS for the teacher.
 
 ## Conventions
 
@@ -42,4 +48,5 @@ This is a Final Year Project: an AI-based subjective exam checking system. Read 
 - API: `npm run typecheck -w apps/api && npm run test -w apps/api`
 - Web: `npm run test -w apps/web && npm run build -w apps/web`
 - Evaluation: `cd services/ai && uv run pytest ../../evaluation/tests`
+- Test an AI key: `cd services/ai && uv run python -m app.devtools.check_model --image`
 - Run everything: `npm run dev` (Windows: `start.bat`; first time `setup.bat`)

@@ -33,6 +33,17 @@ misconception, padded, poor English, injection, empty).
 harness. With `AI_PROVIDER=fake` the numbers only prove the harness runs. For the report, replace
 it with real anonymised scripts marked independently by two teachers, in the same format.
 
+### Re-marking stability
+
+```bash
+uv run python ../../evaluation/run_grading.py --stability 5
+```
+
+Marks every answer 5 times, fresh each time (no cache), and reports how often the total stays the
+same, the average and biggest swing, the share of "big" swings (more than 1 mark or 10% of the
+question, the same rule as the app's REGRADE_DIFFERS check) and how often the review decision
+changes between runs. With `AI_PROVIDER=fake` every run is identical, so use a real model.
+
 ## 2. Reading: scan pipeline and handwriting reader
 
 ```bash

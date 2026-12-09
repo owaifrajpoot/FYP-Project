@@ -10,7 +10,8 @@ import asyncio
 import secrets
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from . import __doc__ as service_doc
@@ -28,7 +29,15 @@ from .image import (
     process_image,
 )
 from .prompts import active_prompt_ids
-from .providers import EmbeddingProvider, LLMProvider, ProviderError, build_embedder, build_provider
+from .providers import (
+    EmbeddingProvider,
+    LLMProvider,
+    ProviderError,
+    QuotaExceeded,
+    build_embedder,
+    build_provider,
+)
+from .providers.base import ai_calls
 from .reader import HandwritingReader, ReadPageRequest, ReadPageResponse
 from .rubric import (
     DraftRequest,
@@ -41,7 +50,31 @@ from .rubric import (
 )
 from .rubric.schemas import ValidateResponse
 
-app = FastAPI(title="FYP AI Service", version="0.2.0", description=service_doc or "")
+app = FastAPI(title="FYP AI Service", version="0.3.0", description=service_doc or "")
+
+
+@app.middleware("http")
+async def count_ai_calls(request: Request, call_next):
+    """Report how many real model calls this request made (X-AI-Calls), for the daily usage count."""
+    counter = [0]
+    token = ai_calls.set(counter)
+    try:
+        response = await call_next(request)
+    finally:
+        ai_calls.reset(token)
+    response.headers["X-AI-Calls"] = str(counter[0])
+    return response
+
+
+@app.exception_handler(QuotaExceeded)
+async def quota_exceeded(_: Request, exc: QuotaExceeded) -> JSONResponse:
+    """A usage limit is not a failure: tell the caller when to try again."""
+    return JSONResponse(
+        status_code=429,
+        content={"detail": str(exc), "code": "AI_QUOTA", "retry_after": exc.retry_after, "daily": exc.daily},
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
@@ -94,7 +127,10 @@ class Health(BaseModel):
     provider: str
     model: str
     judge_provider: str
+    judge_model: str | None = None
     second_reader: str
+    second_reader_model: str | None = None
+    requests_per_minute: int = 0
     embedding_provider: str
     grading_passes: int
     review_threshold: float
@@ -103,19 +139,22 @@ class Health(BaseModel):
 
 @app.get("/health", response_model=Health)
 def health(settings: SettingsDep) -> Health:
-    models = {
-        "fake": "fake-keyword-overlap-v1",
-        "gemini": settings.gemini_model,
-        "openai": settings.openai_model,
-        "anthropic": settings.anthropic_model,
-        "ollama": settings.ollama_model,
-    }
+    reader2 = settings.ai_reader2_provider
     return Health(
         status="ok",
         provider=settings.ai_provider,
-        model=models[settings.ai_provider],
+        model=settings.model_for(settings.ai_provider),
         judge_provider=settings.ai_judge_provider,
-        second_reader=settings.ai_reader2_provider,
+        judge_model=None
+        if settings.ai_judge_provider == "none"
+        else settings.model_for(settings.ai_judge_provider),
+        second_reader=reader2,
+        second_reader_model=(
+            None
+            if reader2 == "none"
+            else settings.model_for(settings.ai_provider if reader2 == "same" else reader2)
+        ),
+        requests_per_minute=settings.ai_requests_per_minute,
         embedding_provider=settings.ai_embedding_provider,
         grading_passes=settings.grading_passes,
         review_threshold=settings.review_threshold,
@@ -132,6 +171,8 @@ async def rubric_draft(
 ) -> DraftResponse:
     try:
         return await draft_rubric(provider, body)
+    except QuotaExceeded:
+        raise
     except ProviderError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
 
@@ -192,5 +233,7 @@ async def consistency(
 ) -> ConsistencyResponse:
     try:
         return await check_consistency(body, embedder)
+    except QuotaExceeded:
+        raise
     except ProviderError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc

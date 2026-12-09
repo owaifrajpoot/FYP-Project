@@ -7,6 +7,7 @@ import type { AiGradeResult } from "../../services/aiClient.js";
 import { audit } from "../audit/audit.js";
 import { loadOwnedExam } from "../exams/access.js";
 import { refreshScript } from "../pipeline/processors.js";
+import { AnswerModel, ScriptModel } from "../scripts/script.models.js";
 import { GradeModel, type GradeDoc } from "./grade.model.js";
 import { effectiveMarks } from "./marks.js";
 
@@ -68,4 +69,39 @@ gradesRouter.post("/:gradeId/overrides", async (req, res) => {
     grade.examId,
   );
   res.json({ grade, effectiveMarks: effectiveMarks(grade) });
+});
+
+/**
+ * Marking the same answer again moved the marks a lot: the teacher decides which result stands.
+ * Both AI results stay stored; only which one counts changes.
+ */
+gradesRouter.post("/:gradeId/regrade-check", async (req, res) => {
+  const grade = await loadOwnedGrade(req);
+  const check = grade.regradeCheck;
+  if (!check || check.resolution !== "open") throw new HttpError(409, "There is nothing to decide for this answer");
+  const script = await ScriptModel.findById(grade.scriptId);
+  if (script?.status === "approved") throw new HttpError(409, "Reopen the approved script first");
+  const { keep } = parseBody(z.object({ keep: z.enum(["new", "previous"]) }), req);
+  const user = currentUser(req);
+  if (keep === "previous") {
+    const previous = await GradeModel.findById(check.previousGradeId);
+    if (!previous) throw notFound("Previous result");
+    previous.status = "ai_graded";
+    await previous.save();
+    grade.status = "superseded";
+    await AnswerModel.updateOne({ _id: grade.answerId }, { gradeId: previous._id });
+  }
+  grade.set("regradeCheck.resolution", keep === "new" ? "kept_new" : "restored_previous");
+  grade.set("regradeCheck.resolvedBy", user.id);
+  await grade.save();
+  await refreshScript(grade.scriptId);
+  await audit(
+    user.id,
+    "grade.regrade_decision",
+    "Grade",
+    grade._id,
+    { keep, previousTotal: check.previousTotal, newTotal: check.newTotal },
+    grade.examId,
+  );
+  res.json({ ok: true });
 });

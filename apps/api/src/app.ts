@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 
 import { config, isProduction } from "./config.js";
+import { currentPause, usageToday } from "./lib/aiState.js";
 import { HttpError } from "./lib/http.js";
 import { requireAuth, requireRole } from "./middleware/auth.js";
 import { adminRouter } from "./modules/admin/admin.routes.js";
@@ -15,6 +16,7 @@ import { gradesRouter } from "./modules/grading/grading.routes.js";
 import { resultsRouter } from "./modules/results/results.routes.js";
 import { rubricsRouter } from "./modules/rubrics/rubrics.routes.js";
 import { examScriptsRouter, scriptsRouter } from "./modules/scripts/scripts.routes.js";
+import { getSettings } from "./modules/settings/settings.model.js";
 import { aiClient } from "./services/aiClient.js";
 
 export function createApp() {
@@ -31,6 +33,24 @@ export function createApp() {
       status: "ok",
       db: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
       ai: ai ? { status: ai.status, provider: ai.provider, model: ai.model } : null,
+    });
+  });
+
+  /** For the banner every signed-in page shows: is AI work paused by the provider's limit? */
+  app.get("/api/ai-status", requireAuth, async (_req, res) => {
+    const [pause, usage, ai, settings] = await Promise.all([
+      currentPause(),
+      usageToday(),
+      aiClient.health(),
+      getSettings(),
+    ]);
+    res.json({
+      reachable: Boolean(ai),
+      provider: ai?.provider ?? null,
+      model: ai?.model ?? null,
+      paused: pause ? { until: pause.pausedUntil, daily: pause.daily } : null,
+      today: usage,
+      defaultSplitMode: settings.defaultSplitMode ?? "cover",
     });
   });
 

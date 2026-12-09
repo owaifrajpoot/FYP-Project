@@ -12,6 +12,10 @@ const settingsSchema = new Schema(
     allowRegistration: { type: Boolean, default: true },
     /** Default pages per student when splitting an uploaded PDF (0 = detect by cover sheet). */
     defaultPagesPerScript: { type: Number, default: 0, min: 0, max: 50 },
+    /** How an uploaded PDF is split by student: read the cover page, QR cover sheets, or every N pages. */
+    defaultSplitMode: { type: String, enum: ["cover", "qr", "pages"], default: "cover" },
+    /** Reuse saved AI answers for exactly the same request (saves the free daily quota). */
+    aiCacheEnabled: { type: Boolean, default: true },
     institutionName: { type: String, default: "Air University Multan", maxlength: 200 },
   },
   { timestamps: true },

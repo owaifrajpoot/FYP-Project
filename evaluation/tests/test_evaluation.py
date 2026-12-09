@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from fairmark_eval import grading_eval, ocr_eval  # noqa: E402
+from fairmark_eval import grading_eval, ocr_eval, stability  # noqa: E402
 from fairmark_eval.baselines import keyword_overlap_mark  # noqa: E402
 from fairmark_eval.metrics import (  # noqa: E402
     agreement,
@@ -87,6 +87,37 @@ async def test_grading_harness_runs_offline():
     assert by_id["Q1-a12"].needs_review  # an empty answer is never silently scored
     report = grading_eval.to_markdown(summary, rows, "fake", "fake")
     assert "offline stand-in" in report and "| pipeline |" in report
+
+
+async def test_stability_harness_runs_offline():
+    settings = Settings(
+        ai_provider="fake", ai_judge_provider="none", ai_embedding_provider="none", grading_passes=3
+    )
+    dataset = grading_eval.load_dataset(DATASET)
+    rows = await stability.run(dataset, settings, 2)
+    assert all(len(r.totals) == 2 for r in rows)
+    summary = stability.summarise(rows)
+    assert summary["identical_share"] == 1.0  # the stand-in model is deterministic
+    assert summary["big_swing_share"] == 0
+    report = stability.to_markdown(summary, rows, "fake", "fake")
+    assert "Re-marking stability" in report and "offline stand-in" in report
+    with pytest.raises(ValueError):
+        await stability.run(dataset, settings, 1)
+
+
+def test_stability_summary_finds_the_big_swing():
+    rows = [
+        stability.StabilityRow("Q1", "a", 10, [8, 8, 8], [False, False, False]),
+        stability.StabilityRow("Q1", "b", 10, [9, 4, 7], [False, True, False]),
+        stability.StabilityRow("Q2", "c", 50, [45, 41, 44], [False, False, False]),
+    ]
+    s = stability.summarise(rows)
+    assert s["max_swing"] == 5 and s["max_swing_answer"] == "b"
+    assert s["identical_share"] == round(1 / 3, 3)
+    # b moved 5 of 10 (big); c moved 4 of 50 (under 10% of 50, so not big)
+    assert [r.big for r in rows] == [False, True, False]
+    assert s["review_changed_share"] == round(1 / 3, 3)
+    assert s["max_swing_by_question"] == {"Q1": 5, "Q2": 4}
 
 
 @pytest.fixture(scope="module")

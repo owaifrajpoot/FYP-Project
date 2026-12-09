@@ -30,6 +30,7 @@ export const EXAM_STATUS: Record<ExamStatus, { label: string; tone: Tone }> = {
 };
 
 export const SCRIPT_STATUS: Record<ScriptStatus, { label: string; tone: Tone }> = {
+  needs_identity: { label: "Confirm student", tone: "warn" },
   processing: { label: "Processing", tone: "neutral" },
   needs_check: { label: "Check transcript", tone: "warn" },
   grading: { label: "Marking", tone: "primary" },
@@ -50,9 +51,11 @@ export const ACTIONS: Record<string, string> = {
   "script.approve": "approved a script",
   "script.reopen": "reopened a script",
   "script.delete": "deleted a script",
+  "script.merge": "joined an extra sheet to the paper before it",
   "script.dismiss_flag": "dismissed a warning",
   "answer.transcript_confirm": "confirmed a transcript",
   "grade.override": "changed a mark",
+  "grade.regrade_decision": "decided which re-marked result stands",
   "consistency.resolve": "resolved a consistency finding",
   "user.register": "created an account",
   "user.password_change": "changed their password",
@@ -61,3 +64,9 @@ export const ACTIONS: Record<string, string> = {
   "admin.password_reset": "reset a password",
   "admin.settings_update": "changed system settings",
 };
+
+/** "Dr. Sana Malik" -> "Sana": skip honorifics so greetings read naturally. */
+export function firstName(name: string) {
+  const parts = name.split(/\s+/).filter((w) => w && !/^(dr|mr|mrs|ms|miss|prof|sir|engr)\.?$/i.test(w));
+  return parts[0] ?? name;
+}

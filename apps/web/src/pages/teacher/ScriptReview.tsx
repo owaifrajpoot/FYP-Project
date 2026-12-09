@@ -19,7 +19,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Confidence, ErrorNote, Loading, Pill, RedMark, Spinner } from "../../components/ui";
-import { api } from "../../lib/api";
+import { api, errorMessage } from "../../lib/api";
 import { SCRIPT_STATUS } from "../../lib/format";
 import { highlightEvidence } from "../../lib/highlight";
 import type { PointResult, PointStatus, RubricPoint, ScriptDetail, ScriptSummary, Student } from "../../lib/types";
@@ -324,6 +324,43 @@ function PointRow({
   );
 }
 
+/** The same answer was marked again and the marks moved a lot: the teacher chooses which result counts. */
+function RegradeDecision({ grade, locked, onSaved }: { grade: NonNullable<QuestionView["grade"]>; locked: boolean; onSaved: () => void }) {
+  const toast = useToast();
+  const decide = useMutation({
+    mutationFn: (keep: "new" | "previous") => api.post(`/grades/${grade._id}/regrade-check`, { keep }),
+    onSuccess: (_r, keep) => {
+      toast(keep === "new" ? "Kept the new marks" : "Restored the earlier marks");
+      onSaved();
+    },
+    onError: (e) => toast(errorMessage(e), "error"),
+  });
+  const check = grade.regradeCheck;
+  if (!check || check.resolution !== "open") return null;
+  return (
+    <div className="mb-4 rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-sm text-[#6b4300]">
+      <p className="font-semibold">Marking this answer again changed the marks a lot.</p>
+      <p className="mt-1">
+        Same transcript and rubric: it had <strong>{check.previousTotal}</strong>, now <strong>{check.newTotal}</strong>
+        {check.points.length > 0 && (
+          <> ({check.points.map((p) => `${p.pointId}: ${p.before} → ${p.after}`).join(", ")})</>
+        )}
+        . The new result is shown below. Which one should count?
+      </p>
+      {!locked && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-quiet btn-sm" disabled={decide.isPending} onClick={() => decide.mutate("new")}>
+            Keep the new marks ({check.newTotal})
+          </button>
+          <button className="btn-quiet btn-sm" disabled={decide.isPending} onClick={() => decide.mutate("previous")}>
+            Restore the earlier marks ({check.previousTotal})
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function QuestionCard({ q, locked, onSaved }: { q: QuestionView; locked: boolean; onSaved: () => void }) {
   const regrade = useMutation({ mutationFn: () => api.post(`/answers/${q.answer!._id}/regrade`), onSuccess: onSaved });
   const answer = q.answer;
@@ -349,6 +386,7 @@ function QuestionCard({ q, locked, onSaved }: { q: QuestionView; locked: boolean
             <div>
               {grade && answer.gradeStatus === "graded" ? (
                 <>
+                  <RegradeDecision grade={grade} locked={locked} onSaved={onSaved} />
                   {grade.aiResult.flags.length > 0 && (
                     <ul className="mb-3 space-y-1.5">
                       {grade.aiResult.flags.map((f) => (
@@ -372,10 +410,26 @@ function QuestionCard({ q, locked, onSaved }: { q: QuestionView; locked: boolean
                       />
                     ))}
                   </ul>
-                  <p className="mt-3 text-xs text-faint">
-                    Rubric v{grade.rubricVersion} · {grade.aiResult.model} · {grade.aiResult.prompt_version}
-                  </p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-faint">
+                      Rubric v{grade.rubricVersion} · {grade.aiResult.model} · {grade.aiResult.prompt_version}
+                    </p>
+                    {!locked && (
+                      <button
+                        className="btn-ghost btn-sm"
+                        disabled={regrade.isPending}
+                        onClick={() => regrade.mutate()}
+                        title="Ask the AI to mark this answer again from scratch. If the marks change a lot, you choose which result counts."
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Mark again
+                      </button>
+                    )}
+                  </div>
                 </>
+              ) : answer.gradeStatus === "queued" && answer.gradeError ? (
+                <p className="flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm text-[#6b4300]">
+                  <Spinner className="mt-0.5 h-4 w-4 shrink-0" /> {answer.gradeError}
+                </p>
               ) : answer.gradeStatus === "waiting_rubric" ? (
                 <p className="rounded-lg bg-paper px-3 py-2 text-sm text-muted">Waiting for this question's rubric to be locked.</p>
               ) : answer.gradeStatus === "failed" ? (
@@ -456,7 +510,9 @@ export function ScriptReview() {
   const next = index >= 0 && index < all.length - 1 ? all[index + 1] : undefined;
   const pendingChecks = questions.filter((q) => q.answer?.transcriptStatus === "needs_check").length;
   const ungraded = questions.filter((q) => !q.grade || q.answer?.gradeStatus !== "graded").length;
-  const blocker = !student
+  const blocker = script.status === "needs_identity"
+    ? "Confirm who this paper belongs to first."
+    : !student
     ? "Assign this script to a student first."
     : pendingChecks
       ? `Check ${pendingChecks} transcript${pendingChecks > 1 ? "s" : ""} first.`
@@ -500,7 +556,17 @@ export function ScriptReview() {
         <RedMark value={total} max={script.maxTotal} size="lg" />
       </header>
 
-      {!student && (
+      {script.status === "needs_identity" && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-sm">
+          <span className="text-[#6b4300]">
+            <strong>Whose paper is this?</strong> It isn't read or marked until you confirm the student.
+          </span>
+          <Link to={`/exams/${examId}/identity`} className="btn-quiet btn-sm">
+            Open "Who is this?"
+          </Link>
+        </div>
+      )}
+      {!student && script.status !== "needs_identity" && (
         <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-warn/40 bg-warn-soft px-4 py-3">
           <span className="text-sm font-semibold text-warn">Who wrote this script?</span>
           <select className="field w-auto min-w-64" defaultValue="" onChange={(e) => e.target.value && assign.mutate(e.target.value)} aria-label="Assign student">
@@ -514,10 +580,10 @@ export function ScriptReview() {
           <ErrorNote error={assign.error} />
         </div>
       )}
-      {script.flags.filter((f) => f.code !== "NO_STUDENT" && f.code !== "UNKNOWN_ROLL_NO").length > 0 && (
+      {script.flags.filter((f) => !["NO_STUDENT", "UNKNOWN_ROLL_NO", "NEEDS_IDENTITY"].includes(f.code)).length > 0 && (
         <ul className="mb-5 space-y-2">
           {script.flags
-            .filter((f) => f.code !== "NO_STUDENT" && f.code !== "UNKNOWN_ROLL_NO")
+            .filter((f) => f.code !== "NO_STUDENT" && f.code !== "UNKNOWN_ROLL_NO" && f.code !== "NEEDS_IDENTITY")
             .map((f) => (
               <li key={f.code} className="flex items-start justify-between gap-3 rounded-xl bg-warn-soft px-4 py-2.5 text-sm text-warn">
                 <span className="flex gap-2">
